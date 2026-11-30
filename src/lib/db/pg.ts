@@ -18,8 +18,39 @@ export type Couple = {
   user_a: string;
   user_b: string | null;
   partner_name: string | null; // relativo a quien pregunta
+  start_date: string | null; // 'YYYY-MM-DD', inicio de la relación
   last_heart_at: string | null;
   last_heart_from: string | null;
+};
+export type Memory = {
+  id: string;
+  author_id: string;
+  day: string;
+  title: string;
+  description: string | null;
+  media_type: string | null; // la foto/video se pide aparte: GET /media/:id
+  created_at: string;
+};
+export type SealedKind = 'capsula' | 'no_lo_dije';
+export type SealedNote = {
+  id: string;
+  kind: SealedKind;
+  mine: boolean;
+  unlock_at: string;
+  created_at: string;
+  unlocked: boolean;
+  body: string | null; // null mientras esté bloqueada (salvo para quien la escribió)
+};
+
+export const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'video/mp4', 'video/quicktime'];
+const SEALED_KINDS: SealedKind[] = ['capsula', 'no_lo_dije'];
+
+const isDay = (d: unknown): d is string => {
+  try {
+    return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d + 'T00:00:00Z').toISOString().startsWith(d);
+  } catch {
+    return false; // fecha imposible → toISOString lanza
+  }
 };
 export type AnswerStatus = 'pendiente_tuya' | 'pendiente_suya' | 'desbloqueado';
 export type DailyAnswers = {
@@ -85,7 +116,7 @@ export async function getCouple(userId: string): Promise<Couple | null> {
   if (!u.couple_id) return null;
   return (await one<Couple>(
     `select c.id, c.invite_code, c.user_a, c.user_b, p.name as partner_name,
-            c.last_heart_at, c.last_heart_from
+            c.start_date, c.last_heart_at, c.last_heart_from
      from couples c
      left join users p on p.id = case when c.user_a = $2 then c.user_b else c.user_a end
      where c.id = $1`, [u.couple_id, u.id])) ?? null;
@@ -189,4 +220,86 @@ export async function saveAnswer(userId: string, text: string): Promise<DailyAns
 export async function sendHeart(userId: string) {
   const { couple } = await requireLinked(userId);
   await pool.query('update couples set last_heart_at = now(), last_heart_from = $1 where id = $2', [userId, couple.id]);
+}
+
+// ---------- Días juntos ----------
+
+export async function setStartDate(userId: string, day: string): Promise<Couple> {
+  const { couple } = await requireLinked(userId);
+  if (!isDay(day)) throw new UserError('Fecha no válida');
+  if (day > todayLima()) throw new UserError('La fecha no puede estar en el futuro');
+  await pool.query('update couples set start_date = $1 where id = $2', [day, couple.id]);
+  return (await getCouple(userId))!;
+}
+
+// ---------- Bóveda de recuerdos ----------
+
+export async function addMemory(userId: string, m: { day: string; title: string; description?: string }): Promise<Memory> {
+  const { couple } = await requireLinked(userId);
+  const title = String(m?.title ?? '').trim();
+  const description = String(m?.description ?? '').trim() || null;
+  if (!isDay(m?.day)) throw new UserError('Fecha no válida');
+  if (!title) throw new UserError('Ponle un título');
+  if (title.length > 120) throw new UserError('Título: máximo 120 caracteres');
+  if (description && description.length > 2000) throw new UserError('Descripción: máximo 2000 caracteres');
+  return (await one<Memory>(
+    `insert into memories (couple_id, author_id, day, title, description) values ($1, $2, $3, $4, $5)
+     returning id, author_id, day, title, description, media_type, created_at`,
+    [couple.id, userId, m.day, title, description]))!;
+}
+
+export async function getMemories(userId: string): Promise<Memory[]> {
+  const { couple } = await requireLinked(userId);
+  // ponytail: sin paginar; agregar `limit/offset` cuando la bóveda tenga cientos de recuerdos.
+  const { rows } = await pool.query<Memory>(
+    `select id, author_id, day, title, description, media_type, created_at
+     from memories where couple_id = $1 order by day desc, created_at desc`, [couple.id]);
+  return rows;
+}
+
+// Las dos siguientes no van por RPC (bytes crudos): las usa server.ts en /media.
+
+export async function setMemoryMedia(userId: string, memoryId: string, mime: string, bytes: Buffer) {
+  const { couple } = await requireLinked(userId);
+  if (!MEDIA_TYPES.includes(mime)) throw new UserError('Formato no soportado (usa JPG, PNG, MP4 o MOV)');
+  if (!bytes.length) throw new UserError('Archivo vacío');
+  const row = await one(
+    `update memories set media = $1, media_type = $2
+     where id = $3 and couple_id = $4 and author_id = $5 returning id`, [bytes, mime, memoryId, couple.id, userId]);
+  if (!row) throw new UserError('Recuerdo no encontrado');
+}
+
+// ponytail: sin auth, cualquiera con el id (uuid) puede ver el archivo; Supabase Storage con URLs firmadas lo cierra.
+export const getMemoryMedia = (memoryId: string) =>
+  one<{ media: Buffer; media_type: string }>(
+    'select media, media_type from memories where id = $1 and media is not null', [memoryId]);
+
+// ---------- Cápsula del tiempo / "No lo dije" ----------
+
+export async function addSealedNote(userId: string, kind: SealedKind, body: string, unlockAt: string) {
+  const { couple } = await requireLinked(userId);
+  const text = String(body ?? '').trim();
+  const at = Date.parse(String(unlockAt ?? ''));
+  if (!SEALED_KINDS.includes(kind)) throw new UserError('Tipo de nota no válido');
+  if (!text) throw new UserError('Escribe algo');
+  if (text.length > 4000) throw new UserError('Máximo 4000 caracteres');
+  if (Number.isNaN(at)) throw new UserError('Fecha de apertura no válida');
+  if (at <= Date.now()) throw new UserError('La fecha de apertura tiene que ser futura');
+  await pool.query(
+    'insert into sealed_notes (couple_id, author_id, kind, body, unlock_at) values ($1, $2, $3, $4, $5)',
+    [couple.id, userId, kind, text, new Date(at)]);
+  return getSealedNotes(userId, kind);
+}
+
+/** El bloqueo vive aquí: el texto no sale del servidor antes de unlock_at, salvo para quien lo escribió. */
+export async function getSealedNotes(userId: string, kind?: SealedKind): Promise<SealedNote[]> {
+  const { couple } = await requireLinked(userId);
+  const { rows } = await pool.query<SealedNote>(
+    `select id, kind, author_id = $2 as mine, unlock_at, created_at,
+            now() >= unlock_at as unlocked,
+            case when now() >= unlock_at or author_id = $2 then body end as body
+     from sealed_notes
+     where couple_id = $1 and ($3::text is null or kind = $3)
+     order by unlock_at desc`, [couple.id, userId, kind ?? null]);
+  return rows;
 }

@@ -2,7 +2,7 @@
 // Ejecutar: npm test   (Node 24 ejecuta TypeScript directamente)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, computeStreak, multiplier, points, todayLima } from './streak.ts';
+import { addDays, computeStreak, daysBetween, multiplier, points, todayLima } from './streak.ts';
 
 const T = '2026-11-30';
 const back = (...offsets: number[]) => offsets.map((o) => addDays(T, -o));
@@ -49,6 +49,12 @@ test('rescatar el día perdido une la cadena', () => {
 test('dos días sin cumplir → reinicia', () => {
   assert.equal(computeStreak(back(3, 4, 5), T).status, 'none');
   assert.equal(computeStreak(back(0, 3, 4, 5), T).days, 1);
+});
+
+test('días juntos', () => {
+  assert.equal(daysBetween(T, T), 0);
+  assert.equal(daysBetween('2025-04-20', T), 589); // cruza año y febrero
+  assert.equal(daysBetween('2024-02-28', '2024-03-01'), 2); // bisiesto
 });
 
 test('día de Lima (UTC-5)', () => {

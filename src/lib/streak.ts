@@ -16,6 +16,20 @@ export const addDays = (day: string, delta: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+/** Días transcurridos de `from` a `to` ('YYYY-MM-DD'). Mismo día = 0. */
+export const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400e3);
+
+/** 'YYYY-MM-DD' → Date a medianoche local (para selectores y para formatear sin corrimiento de zona). */
+export const localDay = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/** Date local → 'YYYY-MM-DD'. */
+export const dayOf = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 // ponytail: Lima es UTC-5 fijo (sin horario de verano); usar Intl/timeZone si algún día cambia.
 export const todayLima = (now = Date.now()) => new Date(now - 5 * 3600e3).toISOString().slice(0, 10);
 

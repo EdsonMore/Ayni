@@ -42,3 +42,31 @@ create table answers (
   created_at  timestamptz not null default now(),
   primary key (couple_id, day, user_id)
 );
+
+-- ---------- Fase 2 · Recuerdos y tiempo ----------
+
+-- ponytail: foto/video como bytea en la misma fila; al migrar a Supabase pasa a Storage (guardar solo la ruta).
+create table memories (
+  id          uuid primary key default gen_random_uuid(),
+  couple_id   uuid not null references couples(id) on delete cascade,
+  author_id   uuid not null references users(id),
+  day         date not null,
+  title       text not null check (length(title) between 1 and 120),
+  description text check (length(description) <= 2000),
+  media       bytea,
+  media_type  text check (media_type in ('image/jpeg','image/png','image/webp','image/heic','video/mp4','video/quicktime')),
+  created_at  timestamptz not null default now()
+);
+create index on memories (couple_id, day desc);
+
+-- Cápsula del tiempo y "No lo dije": texto oculto hasta unlock_at. El bloqueo lo aplica pg.ts.
+create table sealed_notes (
+  id         uuid primary key default gen_random_uuid(),
+  couple_id  uuid not null references couples(id) on delete cascade,
+  author_id  uuid not null references users(id),
+  kind       text not null check (kind in ('capsula','no_lo_dije')),
+  body       text not null check (length(body) between 1 and 4000),
+  unlock_at  timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index on sealed_notes (couple_id, unlock_at);
