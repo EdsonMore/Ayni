@@ -2,7 +2,9 @@
 
 App privada para parejas, hecha con Expo SDK 58 y React Native. Dos personas se vinculan con un código de 6 dígitos y comparten un espacio propio: una racha diaria, una pregunta del día, recuerdos, notas selladas, una alcancía, su estado de ánimo y juegos con puntos de amor.
 
-> **Estado:** probada en celular y lista para producción local (PostgreSQL en tu PC + túnel). Para publicarla, ver [Siguientes pasos](#siguientes-pasos-supabase-y-google-play).
+> **Estado:** QA aprobado (21 pruebas unitarias + 11 comprobaciones de integración), probada en celular y lista para producción local (PostgreSQL en tu PC + túnel). Para publicarla, ver [Siguientes pasos](#siguientes-pasos-supabase-y-google-play).
+
+**Capturas:** guarda las capturas del celular en `docs/capturas/` (por ejemplo `inicio.png`, `pregunta.png`, `juegos.png`) y enlázalas aquí con `![Inicio](docs/capturas/inicio.png)`. También sirven para la ficha de Google Play.
 
 ## Qué hace
 
@@ -123,12 +125,12 @@ Las notificaciones actuales son locales (las programa cada celular). Para push r
 
 ## Estructura
 
-- `src/app/`: pantallas (Expo Router). `(tabs)/`: Inicio, Pregunta, Diario, Cápsula y Nosotros; `perfil.tsx`, `guia.tsx`, `login.tsx` y `vincular.tsx`.
+- `src/app/`: pantallas (Expo Router). `(tabs)/`: Inicio, Pregunta, Diario, Juegos y Nosotros; fuera de pestañas: `capsula.tsx`, `historial.tsx`, `historia.tsx`, `perfil.tsx`, `guia.tsx`, `login.tsx` y `vincular.tsx`.
 - `src/components/`: `ui.tsx` (componentes base y avatar) y `fund-modal.tsx` (alcancía).
-- `src/lib/db/`: única capa de datos. `index.ts` es lo que usa la app; `pg.ts` y `server.ts` se reemplazan por `supabase-js` al migrar.
-- `src/lib/`: lógica pura con tests (`streak.ts`, `geo.ts`, `profile.ts`), notificaciones, preguntas y tema.
+- `src/lib/db/`: única capa de datos. `index.ts` es lo que usa la app; `pg.ts` y `server.ts` se reemplazan por `supabase-js` al migrar; `qa.ts` es el QA de integración.
+- `src/lib/`: lógica pura con tests (`streak.ts`, `geo.ts`, `profile.ts`, `games.ts`), notificaciones, preguntas, sesión y tema.
 - `src/widgets/`: widget de pantalla de inicio (solo development build).
-- `supabase/schema.sql`: esquema de la base (8 tablas).
+- `supabase/schema.sql`: esquema de la base (10 tablas).
 
 ## Siguientes pasos: Supabase y Google Play
 
