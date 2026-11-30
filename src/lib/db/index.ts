@@ -5,7 +5,7 @@ import { File } from 'expo-file-system';
 
 import type * as Impl from './pg';
 
-export type { AnswerStatus, Couple, DailyAnswers, Memory, SealedKind, SealedNote, User } from './pg';
+export type { AnswerStatus, Couple, DailyAnswers, Memory, MoodDay, SealedKind, SealedNote, Stats, User } from './pg';
 
 type Fns = typeof Impl;
 type Fn = Exclude<keyof Fns, 'UserError' | 'MEDIA_TYPES' | 'setMemoryMedia' | 'getMemoryMedia'>;
@@ -55,6 +55,9 @@ export const addMemory = rpc('addMemory');
 export const getMemories = rpc('getMemories');
 export const addSealedNote = rpc('addSealedNote');
 export const getSealedNotes = rpc('getSealedNotes');
+export const setMood = rpc('setMood');
+export const getMoods = rpc('getMoods');
+export const getStats = rpc('getStats');
 
 /** URL de la foto/video de un recuerdo (para expo-image / expo-video). Al migrar: URL firmada de Storage. */
 export const mediaUrl = (memoryId: string) => `${API}/media/${memoryId}`;

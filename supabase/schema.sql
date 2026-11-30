@@ -100,3 +100,14 @@ alter table users
 alter table couples
   add column distance_km int check (distance_km >= 0),
   add column distance_at timestamptz;
+
+-- ---------- Fase 4 · Estado de ánimo ----------
+
+-- Un ánimo por persona por día (hora de Lima). 1 = 😄 … 5 = 😢.
+create table moods (
+  couple_id uuid not null references couples(id) on delete cascade,
+  user_id   uuid not null references users(id),
+  day       date not null,
+  mood      smallint not null check (mood between 1 and 5),
+  primary key (couple_id, day, user_id)
+);

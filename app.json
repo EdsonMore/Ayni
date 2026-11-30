@@ -8,9 +8,11 @@
     "scheme": "ayni",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.ayni.app"
     },
     "android": {
+      "package": "com.ayni.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -54,6 +56,23 @@
           "isIosReducedAccuracyByDefault": true,
           "locationFullAccuracyPermission": false,
           "motionUsagePermission": false
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.ayni.app.widgets",
+          "groupIdentifier": "group.com.ayni.app",
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "AyniWidget",
+              "displayName": "AYNI",
+              "description": "Lo último de tu pareja: su nota más reciente o su ánimo de hoy.",
+              "ios": { "supportedFamilies": ["systemSmall", "systemMedium"] },
+              "android": { "minWidth": 110, "minHeight": 110, "targetCellWidth": 2, "targetCellHeight": 2, "resizeMode": "both" }
+            }
+          ]
         }
       ]
     ],

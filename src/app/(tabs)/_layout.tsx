@@ -2,19 +2,25 @@ import { Redirect } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 import { useEffect } from 'react';
 
-import { getSealedNotes } from '@/lib/db';
+import { getMoods, getSealedNotes } from '@/lib/db';
 import { scheduleUnlocks } from '@/lib/notify';
 import { session } from '@/lib/session';
 import { C } from '@/lib/theme';
+import { syncWidget, widgetContent } from '@/lib/widget';
 
 export default function TabsLayout() {
   const userId = session.user?.id;
 
-  // Al abrir la app (y cada minuto) programa las notificaciones de apertura de las notas que aún no se abren.
+  // Al abrir la app (y cada minuto): notificaciones de apertura de notas pendientes + contenido del widget.
   useEffect(() => {
     if (!userId) return;
     const run = () =>
-      getSealedNotes(userId).then((n) => scheduleUnlocks(n, session.partnerName ?? 'Tu pareja')).catch(() => {});
+      Promise.all([getSealedNotes(userId), getMoods(userId)])
+        .then(([notes, moods]) => {
+          syncWidget(widgetContent(notes, moods, session.partnerName ?? 'Tu pareja'));
+          return scheduleUnlocks(notes, session.partnerName ?? 'Tu pareja');
+        })
+        .catch(() => {});
     run();
     const id = setInterval(run, 60_000);
     return () => clearInterval(id);
@@ -39,6 +45,10 @@ export default function TabsLayout() {
       <NativeTabs.Trigger name="pregunta">
         <NativeTabs.Trigger.Label>Pregunta</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon src={require('@/assets/images/tabIcons/explore.png')} renderingMode="template" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="nosotros">
+        <NativeTabs.Trigger.Label>Nosotros</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'heart', selected: 'heart.fill' }} md="favorite" />
       </NativeTabs.Trigger>
     </NativeTabs>
   );

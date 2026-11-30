@@ -23,6 +23,9 @@ const FNS: Record<string, (...args: any[]) => Promise<unknown>> = {
   getMemories: db.getMemories,
   addSealedNote: db.addSealedNote,
   getSealedNotes: db.getSealedNotes,
+  setMood: db.setMood,
+  getMoods: db.getMoods,
+  getStats: db.getStats,
 };
 
 const port = Number(process.env.API_PORT ?? 3000);

@@ -5,7 +5,7 @@ import { randomInt } from 'node:crypto';
 import pg from 'pg';
 import { coarse, haversineKm } from '../geo.ts';
 import { questionIdFor } from '../questions.ts';
-import { computeStreak, todayLima } from '../streak.ts';
+import { answeredPct, computeStreak, daysBetween, lastDays, todayLima } from '../streak.ts';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 pg.types.setTypeParser(1082, (v) => v); // date → 'YYYY-MM-DD' (sin conversión a zona horaria)
@@ -44,6 +44,15 @@ export type SealedNote = {
   created_at: string;
   unlocked: boolean;
   body: string | null; // null mientras esté bloqueada (salvo para quien la escribió)
+};
+
+export type MoodDay = { day: string; mine: number | null; theirs: number | null }; // 1 = 😄 … 5 = 😢
+export type Stats = {
+  days_together: number | null; // null si no eligieron fecha de inicio
+  answered_pct: number;
+  memories: number;
+  streak_days: number;
+  points: number;
 };
 
 export const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'video/mp4', 'video/quicktime'];
@@ -356,6 +365,50 @@ export async function setMemoryMedia(userId: string, memoryId: string, mime: str
 export const getMemoryMedia = (memoryId: string) =>
   one<{ media: Buffer; media_type: string }>(
     'select media, media_type from memories where id = $1 and media is not null', [memoryId]);
+
+// ---------- Estado de ánimo ----------
+
+/** Guarda (o cambia) el ánimo de hoy de este usuario. */
+export async function setMood(userId: string, mood: number) {
+  const { couple } = await requireLinked(userId);
+  if (!Number.isInteger(mood) || mood < 1 || mood > 5) throw new UserError('Ánimo no válido');
+  await pool.query(
+    `insert into moods (couple_id, user_id, day, mood) values ($1, $2, $3, $4)
+     on conflict (couple_id, day, user_id) do update set mood = $4`, [couple.id, userId, todayLima(), mood]);
+  return getMoods(userId);
+}
+
+/** Últimos 14 días (del más antiguo a hoy), con el ánimo de cada uno o null. */
+export async function getMoods(userId: string): Promise<MoodDay[]> {
+  const { couple } = await requireLinked(userId);
+  const days = lastDays(todayLima(), 14);
+  const { rows } = await pool.query<{ day: string; user_id: string; mood: number }>(
+    'select day, user_id, mood from moods where couple_id = $1 and day >= $2', [couple.id, days[0]]);
+  const pick = (day: string, mine: boolean) =>
+    rows.find((r) => r.day === day && (r.user_id === userId) === mine)?.mood ?? null;
+  return days.map((day) => ({ day, mine: pick(day, true), theirs: pick(day, false) }));
+}
+
+// ---------- Estadísticas ----------
+
+export async function getStats(userId: string): Promise<Stats> {
+  const { couple } = await requireLinked(userId);
+  const today = todayLima();
+  const row = (await one<{ start_date: string | null; created_at: Date; memories: number; answered: number }>(
+    `select c.start_date, c.created_at,
+            (select count(*)::int from memories where couple_id = c.id) as memories,
+            (select count(*)::int from (select day from answers where couple_id = c.id
+                                        group by day having count(*) = 2) d) as answered
+     from couples c where c.id = $1`, [couple.id]))!;
+  const streak = await getStreak(userId);
+  return {
+    days_together: row.start_date ? daysBetween(row.start_date, today) : null,
+    answered_pct: answeredPct(row.answered, todayLima(row.created_at.getTime()), today),
+    memories: row.memories,
+    streak_days: streak.days,
+    points: streak.points,
+  };
+}
 
 // ---------- Cápsula del tiempo / "No lo dije" ----------
 

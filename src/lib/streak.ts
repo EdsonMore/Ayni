@@ -30,6 +30,13 @@ export const localDay = (day: string) => {
 export const dayOf = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+/** Los últimos `n` días terminando en `today`, del más antiguo al más reciente. */
+export const lastDays = (today: string, n: number) => Array.from({ length: n }, (_, i) => addDays(today, i - n + 1));
+
+/** % de días (desde que se vincularon, inclusive) en que respondieron los dos. */
+export const answeredPct = (answeredDays: number, since: string, today: string) =>
+  Math.min(100, Math.round((100 * answeredDays) / Math.max(1, daysBetween(since, today) + 1)));
+
 // ponytail: Lima es UTC-5 fijo (sin horario de verano); usar Intl/timeZone si algún día cambia.
 export const todayLima = (now = Date.now()) => new Date(now - 5 * 3600e3).toISOString().slice(0, 10);
 

@@ -2,7 +2,7 @@
 // Ejecutar: npm test   (Node 24 ejecuta TypeScript directamente)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, computeStreak, daysBetween, multiplier, nextNinePmLima, points, todayLima } from './streak.ts';
+import { addDays, answeredPct, computeStreak, lastDays, daysBetween, multiplier, nextNinePmLima, points, todayLima } from './streak.ts';
 
 const T = '2026-11-30';
 const back = (...offsets: number[]) => offsets.map((o) => addDays(T, -o));
@@ -63,6 +63,16 @@ test('"No lo dije" se entrega a las 9 pm de Lima', () => {
   assert.equal(nextNinePmLima(lima('2026-11-30T20:59:59')), '2026-12-01T02:00:00.000Z');
   assert.equal(nextNinePmLima(lima('2026-11-30T21:00:00')), '2026-12-02T02:00:00.000Z'); // ya es la hora → mañana
   assert.equal(nextNinePmLima(lima('2026-12-31T23:30:00')), '2027-01-02T02:00:00.000Z'); // cruza año
+});
+
+test('últimos 14 días y % de preguntas', () => {
+  const d = lastDays(T, 14);
+  assert.equal(d.length, 14);
+  assert.equal(d[0], '2026-11-17');
+  assert.equal(d[13], T);
+  assert.equal(answeredPct(1, T, T), 100); // vinculados hoy y ya respondieron
+  assert.equal(answeredPct(5, addDays(T, -9), T), 50);
+  assert.equal(answeredPct(0, T, T), 0);
 });
 
 test('día de Lima (UTC-5)', () => {
