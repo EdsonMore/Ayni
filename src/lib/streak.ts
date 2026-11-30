@@ -1,0 +1,61 @@
+// Racha AYNI. Días como 'YYYY-MM-DD' (hora de Lima). Un día "ok" = ambos hicieron check-in.
+
+/** Multiplicador del día n de la racha (1-based): días 1–9 ×1, 10–19 ×2 … tope ×10. */
+export const multiplier = (n: number) => Math.min(1 + Math.floor(n / 10), 10);
+
+/** Puntos acumulados de una racha de `days` días. */
+export function points(days: number) {
+  let total = 0;
+  for (let n = 1; n <= days; n++) total += multiplier(n);
+  return total;
+}
+
+export const addDays = (day: string, delta: number) => {
+  const d = new Date(day + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+};
+
+// ponytail: Lima es UTC-5 fijo (sin horario de verano); usar Intl/timeZone si algún día cambia.
+export const todayLima = (now = Date.now()) => new Date(now - 5 * 3600e3).toISOString().slice(0, 10);
+
+export type StreakState = {
+  days: number; // número grande en pantalla
+  points: number;
+  multiplier: number;
+  status: 'active' | 'paused' | 'none';
+  todayDone: boolean;
+  missedDay?: string; // día a rescatar (Fase 3)
+};
+
+/**
+ * - active: la cadena llega a hoy o ayer (hoy aún puede completarse).
+ * - paused: falló exactamente ayer → se conserva la cadena anterior (+ hoy si ya cumplieron) y se ofrece rescate.
+ * - none: dos o más días seguidos sin cumplir → arranca de cero.
+ * ponytail: solo se puede rescatar un día suelto; ampliar ventana de rescate en Fase 3 si hace falta.
+ */
+export function computeStreak(okDays: Iterable<string>, today: string): StreakState {
+  const ok = new Set(okDays);
+  const run = (from: string) => {
+    let n = 0;
+    while (ok.has(addDays(from, -n))) n++;
+    return n;
+  };
+  const todayDone = ok.has(today);
+  const yesterday = addDays(today, -1);
+  const make = (days: number, status: StreakState['status'], missedDay?: string): StreakState => ({
+    days,
+    points: points(days),
+    multiplier: multiplier(Math.max(days, 1)),
+    status,
+    todayDone,
+    missedDay,
+  });
+
+  if (ok.has(yesterday)) return make(run(yesterday) + (todayDone ? 1 : 0), 'active');
+
+  const before = run(addDays(today, -2));
+  if (before > 0) return make(before + (todayDone ? 1 : 0), 'paused', yesterday);
+
+  return make(todayDone ? 1 : 0, todayDone ? 'active' : 'none');
+}

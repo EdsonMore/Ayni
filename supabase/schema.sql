@@ -1,0 +1,44 @@
+-- AYNI · Fase 1 · PostgreSQL 13+ (gen_random_uuid nativo)
+-- Al migrar a Supabase: users.id pasa a referenciar auth.users(id) y se agregan políticas RLS.
+
+create table users (
+  id         uuid primary key default gen_random_uuid(),
+  email      text not null unique check (email = lower(email)),
+  name       text,
+  couple_id  uuid,
+  created_at timestamptz not null default now()
+);
+
+create table couples (
+  id              uuid primary key default gen_random_uuid(),
+  invite_code     char(6) unique check (invite_code ~ '^[0-9]{6}$'), -- null cuando ya se vincularon
+  user_a          uuid not null references users(id),
+  user_b          uuid references users(id),
+  start_date      date,
+  last_heart_at   timestamptz,
+  last_heart_from uuid references users(id),
+  created_at      timestamptz not null default now(),
+  check (user_a <> user_b)
+);
+
+alter table users
+  add constraint users_couple_fk foreign key (couple_id) references couples(id) on delete set null;
+
+-- Una fila por pareja por día (hora de Lima). Día "ok" = a_ok y b_ok.
+create table streaks (
+  couple_id uuid not null references couples(id) on delete cascade,
+  day       date not null,
+  a_ok      boolean not null default false,
+  b_ok      boolean not null default false,
+  primary key (couple_id, day)
+);
+
+create table answers (
+  couple_id   uuid not null references couples(id) on delete cascade,
+  day         date not null,
+  user_id     uuid not null references users(id),
+  question_id int  not null,
+  text        text not null check (length(text) between 1 and 2000),
+  created_at  timestamptz not null default now(),
+  primary key (couple_id, day, user_id)
+);

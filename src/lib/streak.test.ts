@@ -1,0 +1,57 @@
+/// <reference types="node" />
+// Ejecutar: npm test   (Node 24 ejecuta TypeScript directamente)
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { addDays, computeStreak, multiplier, points, todayLima } from './streak.ts';
+
+const T = '2026-11-30';
+const back = (...offsets: number[]) => offsets.map((o) => addDays(T, -o));
+
+test('multiplicador sube cada 10 días con tope ×10', () => {
+  assert.equal(multiplier(1), 1);
+  assert.equal(multiplier(9), 1);
+  assert.equal(multiplier(10), 2);
+  assert.equal(multiplier(19), 2);
+  assert.equal(multiplier(95), 10);
+  assert.equal(multiplier(500), 10);
+  assert.equal(points(10), 9 * 1 + 2);
+});
+
+test('sin historial = none', () => {
+  assert.deepEqual(computeStreak([], T), { days: 0, points: 0, multiplier: 1, status: 'none', todayDone: false, missedDay: undefined });
+});
+
+test('racha activa hasta ayer, hoy pendiente', () => {
+  const s = computeStreak(back(1, 2, 3), T);
+  assert.equal(s.days, 3);
+  assert.equal(s.status, 'active');
+  assert.equal(s.todayDone, false);
+});
+
+test('racha activa incluyendo hoy', () => {
+  const s = computeStreak(back(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), T);
+  assert.equal(s.days, 10);
+  assert.equal(s.multiplier, 2);
+});
+
+test('falló ayer → pausada, conserva valor y ofrece rescate', () => {
+  const s = computeStreak(back(2, 3, 4), T);
+  assert.equal(s.status, 'paused');
+  assert.equal(s.days, 3);
+  assert.equal(s.missedDay, addDays(T, -1));
+  assert.equal(computeStreak(back(0, 2, 3, 4), T).days, 4); // siguen cumpliendo mientras está pausada
+});
+
+test('rescatar el día perdido une la cadena', () => {
+  assert.equal(computeStreak(back(0, 1, 2, 3, 4), T).status, 'active');
+});
+
+test('dos días sin cumplir → reinicia', () => {
+  assert.equal(computeStreak(back(3, 4, 5), T).status, 'none');
+  assert.equal(computeStreak(back(0, 3, 4, 5), T).days, 1);
+});
+
+test('día de Lima (UTC-5)', () => {
+  assert.equal(todayLima(Date.parse('2026-12-01T04:59:00Z')), '2026-11-30');
+  assert.equal(todayLima(Date.parse('2026-12-01T05:00:00Z')), '2026-12-01');
+});
