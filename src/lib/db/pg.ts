@@ -23,6 +23,7 @@ export type Couple = {
   last_heart_at: string | null;
   last_heart_from: string | null;
   savings: number; // alcancía, en soles (simbólico)
+  paid_rescues_left: number; // rescues pagados que quedan este mes (0–3)
   distance_km: number | null;
 };
 export type Memory = {
@@ -120,10 +121,12 @@ export async function getCouple(userId: string): Promise<Couple | null> {
   return (await one<Couple>(
     `select c.id, c.invite_code, c.user_a, c.user_b, p.name as partner_name,
             c.start_date, c.last_heart_at, c.last_heart_from,
-            c.savings::float8 as savings, c.distance_km
+            c.savings::float8 as savings, c.distance_km,
+            ${PAID_PER_MONTH} - (select count(*) from rescues r
+              where r.couple_id = c.id and r.amount > 0 and r.created_at >= $3)::int as paid_rescues_left
      from couples c
      left join users p on p.id = case when c.user_a = $2 then c.user_b else c.user_a end
-     where c.id = $1`, [u.couple_id, u.id])) ?? null;
+     where c.id = $1`, [u.couple_id, u.id, monthStartLima()])) ?? null;
 }
 
 /** Genera (o devuelve) el código de 6 dígitos del usuario. */
@@ -182,9 +185,49 @@ export async function checkIn(userId: string) {
 export async function getStreak(userId: string) {
   const { couple } = await requireLinked(userId);
   // ponytail: lee todo el historial; limitar por fecha si la tabla crece (años de uso).
+  // Un día rescatado (pagado o con misión) cuenta como cumplido.
   const { rows } = await pool.query<{ day: string }>(
-    'select day from streaks where couple_id = $1 and a_ok and b_ok', [couple.id]);
+    `select day from streaks where couple_id = $1 and a_ok and b_ok
+     union select day from rescues where couple_id = $1`, [couple.id]);
   return computeStreak(rows.map((r) => r.day), todayLima());
+}
+
+// ---------- Alcancía AYNI (rescate de racha) ----------
+
+const PAID_PER_MONTH = 3;
+const RESCUE_PRICE = 0.9; // S/ simbólicos, sin pago real
+const monthStartLima = () => new Date(`${todayLima().slice(0, 7)}-01T00:00:00-05:00`);
+
+/**
+ * Rescata el día perdido (missedDay). pay=true: S/ 0.90 a la alcancía (máx. 3 al mes).
+ * pay=false: misión gratis; solo vale si los dos tocaron el corazón con ≤ 1 min de diferencia en los últimos 10 min.
+ */
+export async function rescueStreak(userId: string, pay: boolean) {
+  const { couple } = await requireLinked(userId);
+  pay = pay === true; // llega por JSON: nada de "true" ni 1
+  const { status, missedDay } = await getStreak(userId);
+  if (status !== 'paused' || !missedDay) throw new UserError('La racha no está en pausa');
+  await tx(async (c) => {
+    // Bloquea la pareja: dos toques simultáneos no pueden pasar el límite ni cobrar dos veces.
+    const row = (await one<{ mission_ok: boolean }>(
+      `select a_heart_at is not null and b_heart_at is not null
+              and abs(extract(epoch from a_heart_at - b_heart_at)) <= 60
+              and least(a_heart_at, b_heart_at) > now() - interval '10 minutes' as mission_ok
+       from couples where id = $1 for update`, [couple.id], c))!;
+    if (pay) {
+      const used = (await one<{ n: number }>(
+        'select count(*)::int as n from rescues where couple_id = $1 and amount > 0 and created_at >= $2',
+        [couple.id, monthStartLima()], c))!.n;
+      if (used >= PAID_PER_MONTH) throw new UserError('Ya usaron sus 3 rescates pagados del mes. Este toca con la misión gratis.');
+    } else if (!row.mission_ok) {
+      throw new UserError('Misión pendiente: toquen los dos el corazón con menos de 1 minuto de diferencia.');
+    }
+    const amount = pay ? RESCUE_PRICE : 0;
+    const ins = await one('insert into rescues (couple_id, day, amount) values ($1, $2, $3) on conflict do nothing returning id',
+      [couple.id, missedDay, amount], c);
+    if (ins && pay) await c.query('update couples set savings = savings + $1 where id = $2', [amount, couple.id]);
+  });
+  return getStreak(userId);
 }
 
 // ---------- Pregunta diaria con bloqueo mutuo ----------
@@ -221,9 +264,19 @@ export async function saveAnswer(userId: string, text: string): Promise<DailyAns
 
 // ---------- Toque de corazón ----------
 
-export async function sendHeart(userId: string) {
-  const { couple } = await requireLinked(userId);
-  await pool.query('update couples set last_heart_at = now(), last_heart_from = $1 where id = $2', [userId, couple.id]);
+/** Devuelve rescued=true si este toque completó la misión gratis de rescate. */
+export async function sendHeart(userId: string): Promise<{ rescued: boolean }> {
+  const { couple, isA } = await requireLinked(userId);
+  const col = isA ? 'a_heart_at' : 'b_heart_at'; // valor fijo, no viene del cliente
+  await pool.query(`update couples set last_heart_at = now(), last_heart_from = $1, ${col} = now() where id = $2`, [userId, couple.id]);
+  if ((await getStreak(userId)).status !== 'paused') return { rescued: false };
+  try {
+    await rescueStreak(userId, false);
+    return { rescued: true };
+  } catch (e) {
+    if (e instanceof UserError) return { rescued: false }; // misión aún incompleta
+    throw e;
+  }
 }
 
 // ---------- Distancia ----------

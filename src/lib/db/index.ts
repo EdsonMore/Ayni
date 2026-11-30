@@ -44,6 +44,7 @@ export const createCouple = rpc('createCouple');
 export const joinCouple = rpc('joinCouple');
 export const checkIn = rpc('checkIn');
 export const getStreak = rpc('getStreak');
+export const rescueStreak = rpc('rescueStreak');
 export const getAnswers = rpc('getAnswers');
 export const saveAnswer = rpc('saveAnswer');
 export const sendHeart = rpc('sendHeart');

@@ -86,6 +86,11 @@ create table rescues (
   unique (couple_id, day)
 );
 
+-- Misión gratis: último corazón de cada uno (el servidor verifica que fueron con ≤ 1 min de diferencia).
+alter table couples
+  add column a_heart_at timestamptz,
+  add column b_heart_at timestamptz;
+
 -- Privacidad: numeric(_,2) solo admite 2 decimales (~1.1 km). La DB no puede guardar coordenadas exactas.
 alter table users
   add column last_lat numeric(4,2) check (last_lat between -90 and 90),

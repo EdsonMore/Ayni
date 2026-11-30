@@ -12,6 +12,7 @@ const FNS: Record<string, (...args: any[]) => Promise<unknown>> = {
   joinCouple: db.joinCouple,
   checkIn: db.checkIn,
   getStreak: db.getStreak,
+  rescueStreak: db.rescueStreak,
   getAnswers: db.getAnswers,
   saveAnswer: db.saveAnswer,
   sendHeart: db.sendHeart,

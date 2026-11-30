@@ -12,6 +12,8 @@ export const C = {
   greenSoft: '#DDF5E6',
   green: '#2E9C5E',
   orange: '#F08A24',
+  redSoft: '#FFE4E1',
+  red: '#C62D4F',
   border: '#F3E6EB',
 };
 

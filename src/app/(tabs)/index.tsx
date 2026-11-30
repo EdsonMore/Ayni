@@ -4,9 +4,10 @@ import { router } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Pressable, Text, Vibration, View } from 'react-native';
 
-import { Card, ErrorText, Muted, Screen, StatusChip, Title } from '@/components/ui';
-import { checkIn, getAnswers, getCouple, getStreak, sendHeart, setStartDate, updateLocation, type AnswerStatus } from '@/lib/db';
+import { Button, Card, ErrorText, Muted, Screen, StatusChip, Title } from '@/components/ui';
+import { checkIn, getAnswers, getCouple, getStreak, rescueStreak, sendHeart, setStartDate, updateLocation, type AnswerStatus } from '@/lib/db';
 import { coarse, distanceLabel } from '@/lib/geo';
+import { syncStreakReminders } from '@/lib/notify';
 import { QUESTIONS } from '@/lib/questions';
 import { session } from '@/lib/session';
 import { dayOf, daysBetween, localDay, todayLima, type StreakState } from '@/lib/streak';
@@ -27,6 +28,10 @@ export default function Inicio() {
   const [picking, setPicking] = useState<{ value: Date; max: Date } | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
   const [savings, setSavings] = useState<number | null>(null);
+  const [paidLeft, setPaidLeft] = useState(0);
+  const [mission, setMission] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [rescueError, setRescueError] = useState<string | null>(null);
   const [km, setKm] = useState<number | null | undefined>(undefined); // undefined = cargando
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
@@ -95,17 +100,43 @@ export default function Inicio() {
     if (c?.partner_name) session.partnerName = c.partner_name;
     setStart(c?.start_date ?? null);
     setSavings(c?.savings ?? 0);
+    setPaidLeft(c?.paid_rescues_left ?? 0);
     setKm(c?.distance_km ?? null); // la pareja también la actualiza al abrir su app
     // Latido recibido: solo si es nuevo y lo mandó la otra persona.
     const at = c?.last_heart_at ?? null;
     if (lastHeart.current !== undefined && at && at !== lastHeart.current && c?.last_heart_from !== user.id) {
       Vibration.vibrate([0, 80, 120, 80]);
       beat(2);
-      setToast(`${partner} te mandó un latido`);
-      setTimeout(() => setToast(null), 4000);
+      flash(s.status === 'paused' ? `${partner} tocó el corazón. ¡Tócalo tú ahora para rescatar la racha!` : `${partner} te mandó un latido`);
     }
     lastHeart.current = at;
   }, 5000);
+
+  // Avisos de las 9 pm y 11 pm: se reprograman/cancelan según la racha (notify.ts evita repetir).
+  useEffect(() => {
+    if (streak) syncStreakReminders(streak).catch(() => {});
+  }, [streak]);
+
+  function flash(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(null), 5000);
+  }
+
+  async function payRescue() {
+    setPaying(true);
+    setRescueError(null);
+    try {
+      setStreak(await rescueStreak(user.id, true));
+      const c = await getCouple(user.id);
+      setSavings(c?.savings ?? 0);
+      setPaidLeft(c?.paid_rescues_left ?? 0);
+      flash('¡Racha rescatada! S/ 0.90 más en su fondo 🐷');
+    } catch (e) {
+      setRescueError((e as Error).message);
+    } finally {
+      setPaying(false);
+    }
+  }
 
   async function pickStart(d: Date) {
     setPicking(null);
@@ -120,7 +151,17 @@ export default function Inicio() {
   function tapHeart() {
     Vibration.vibrate(60);
     beat(1);
-    sendHeart(user.id).catch(() => {});
+    sendHeart(user.id)
+      .then(async ({ rescued }) => {
+        if (rescued) {
+          setMission(false);
+          setStreak(await getStreak(user.id));
+          flash('¡Misión cumplida! Racha rescatada gratis 🔥');
+        } else if (streak?.status === 'paused') {
+          flash(`Ahora ${partner} tiene 1 minuto para tocar el corazón.`);
+        }
+      })
+      .catch(() => {});
   }
 
   return (
@@ -173,12 +214,30 @@ export default function Inicio() {
             ×{streak.multiplier} · {streak.points} pts · {streak.todayDone ? 'hoy ✓' : `esperando a ${partner} hoy`}
           </Muted>
         )}
-        {streak?.status === 'paused' && (
-          <Text style={{ color: C.pink, fontWeight: '600', textAlign: 'center', marginTop: 6 }}>
-            Racha en pausa: ayer no se conectaron los dos. Pronto podrán rescatarla.
-          </Text>
-        )}
       </Card>
+
+      {streak?.status === 'paused' && (
+        <Card style={{ gap: 10, backgroundColor: C.redSoft }}>
+          <Text style={{ fontSize: 19, fontWeight: '800', color: C.red }}>⏸️ ¡Racha en pausa!</Text>
+          <Muted>Ayer no se conectaron los dos. Rescaten sus {streak.days} días antes de que termine hoy.</Muted>
+          {mission ? (
+            <Text style={{ color: C.red, fontWeight: '600', lineHeight: 20 }}>
+              💓 Misión: toquen los dos el corazón de abajo con menos de 1 minuto de diferencia.
+            </Text>
+          ) : (
+            <Button label="Hacer misión gratis" variant="soft" onPress={() => setMission(true)} />
+          )}
+          {paidLeft > 0 ? (
+            <>
+              <Button label="Rescatar por S/ 0.90" busy={paying} onPress={payRescue} />
+              <Muted>Va a su fondo. Les quedan {paidLeft} de 3 rescates pagados este mes (pago simbólico).</Muted>
+            </>
+          ) : (
+            <Muted>Ya usaron sus 3 rescates pagados del mes: este se rescata con la misión.</Muted>
+          )}
+          <ErrorText>{rescueError}</ErrorText>
+        </Card>
+      )}
 
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Pressable
