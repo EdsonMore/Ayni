@@ -33,6 +33,13 @@ export const dayOf = (d: Date) =>
 // ponytail: Lima es UTC-5 fijo (sin horario de verano); usar Intl/timeZone si algún día cambia.
 export const todayLima = (now = Date.now()) => new Date(now - 5 * 3600e3).toISOString().slice(0, 10);
 
+/** Entrega de "No lo dije": hoy a las 9:00 pm de Lima, o mañana si ya pasó esa hora. ISO en UTC. */
+export function nextNinePmLima(now = Date.now()) {
+  const today = todayLima(now);
+  const at = (day: string) => Date.parse(`${day}T21:00:00-05:00`);
+  return new Date(now < at(today) ? at(today) : at(addDays(today, 1))).toISOString();
+}
+
 export type StreakState = {
   days: number; // número grande en pantalla
   points: number;

@@ -2,7 +2,7 @@
 // Ejecutar: npm test   (Node 24 ejecuta TypeScript directamente)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, computeStreak, daysBetween, multiplier, points, todayLima } from './streak.ts';
+import { addDays, computeStreak, daysBetween, multiplier, nextNinePmLima, points, todayLima } from './streak.ts';
 
 const T = '2026-11-30';
 const back = (...offsets: number[]) => offsets.map((o) => addDays(T, -o));
@@ -55,6 +55,14 @@ test('días juntos', () => {
   assert.equal(daysBetween(T, T), 0);
   assert.equal(daysBetween('2025-04-20', T), 589); // cruza año y febrero
   assert.equal(daysBetween('2024-02-28', '2024-03-01'), 2); // bisiesto
+});
+
+test('"No lo dije" se entrega a las 9 pm de Lima', () => {
+  const lima = (s: string) => Date.parse(s + '-05:00');
+  assert.equal(nextNinePmLima(lima('2026-11-30T10:00:00')), '2026-12-01T02:00:00.000Z'); // hoy 21:00 Lima
+  assert.equal(nextNinePmLima(lima('2026-11-30T20:59:59')), '2026-12-01T02:00:00.000Z');
+  assert.equal(nextNinePmLima(lima('2026-11-30T21:00:00')), '2026-12-02T02:00:00.000Z'); // ya es la hora → mañana
+  assert.equal(nextNinePmLima(lima('2026-12-31T23:30:00')), '2027-01-02T02:00:00.000Z'); // cruza año
 });
 
 test('día de Lima (UTC-5)', () => {

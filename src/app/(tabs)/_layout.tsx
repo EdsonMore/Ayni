@@ -1,11 +1,26 @@
 import { Redirect } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
+import { useEffect } from 'react';
 
+import { getSealedNotes } from '@/lib/db';
+import { scheduleUnlocks } from '@/lib/notify';
 import { session } from '@/lib/session';
 import { C } from '@/lib/theme';
 
 export default function TabsLayout() {
-  if (!session.user) return <Redirect href="/login" />;
+  const userId = session.user?.id;
+
+  // Al abrir la app (y cada minuto) programa las notificaciones de apertura de las notas que aún no se abren.
+  useEffect(() => {
+    if (!userId) return;
+    const run = () =>
+      getSealedNotes(userId).then((n) => scheduleUnlocks(n, session.partnerName ?? 'Tu pareja')).catch(() => {});
+    run();
+    const id = setInterval(run, 60_000);
+    return () => clearInterval(id);
+  }, [userId]);
+
+  if (!userId) return <Redirect href="/login" />;
 
   return (
     <NativeTabs backgroundColor={C.card} indicatorColor={C.pinkSoft} labelStyle={{ selected: { color: C.pink } }}>
@@ -16,6 +31,10 @@ export default function TabsLayout() {
       <NativeTabs.Trigger name="diario">
         <NativeTabs.Trigger.Label>Diario</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'book', selected: 'book.fill' }} md="auto_stories" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="capsula">
+        <NativeTabs.Trigger.Label>Cápsula</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'envelope', selected: 'envelope.fill' }} md="mail" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="pregunta">
         <NativeTabs.Trigger.Label>Pregunta</NativeTabs.Trigger.Label>
