@@ -16,6 +16,8 @@ const FNS: Record<string, (...args: any[]) => Promise<unknown>> = {
   saveAnswer: db.saveAnswer,
   sendHeart: db.sendHeart,
   setStartDate: db.setStartDate,
+  updateLocation: db.updateLocation,
+  getDistance: db.getDistance,
   addMemory: db.addMemory,
   getMemories: db.getMemories,
   addSealedNote: db.addSealedNote,

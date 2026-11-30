@@ -1,15 +1,20 @@
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
+import * as Location from 'expo-location';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Pressable, Text, Vibration, View } from 'react-native';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, AppState, Pressable, Text, Vibration, View } from 'react-native';
 
 import { Card, ErrorText, Muted, Screen, StatusChip, Title } from '@/components/ui';
-import { checkIn, getAnswers, getCouple, getStreak, sendHeart, setStartDate, type AnswerStatus } from '@/lib/db';
+import { checkIn, getAnswers, getCouple, getStreak, sendHeart, setStartDate, updateLocation, type AnswerStatus } from '@/lib/db';
+import { coarse, distanceLabel } from '@/lib/geo';
 import { QUESTIONS } from '@/lib/questions';
 import { session } from '@/lib/session';
 import { dayOf, daysBetween, localDay, todayLima, type StreakState } from '@/lib/streak';
 import { C } from '@/lib/theme';
 import { usePoll } from '@/lib/use-poll';
+
+const GUARDAR = { label: 'Guardar' };
+const CANCELAR = { label: 'Cancelar' };
 
 export default function Inicio() {
   const user = session.user!;
@@ -18,8 +23,13 @@ export default function Inicio() {
   const [question, setQuestion] = useState<{ id: number; status: AnswerStatus } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [startDate, setStart] = useState<string | null | undefined>(undefined); // undefined = cargando
-  const [picking, setPicking] = useState(false);
+  // Fechas congeladas al abrir: si se crean en cada render (el poll re-renderiza cada 5 s), el picker vuelve al mes actual.
+  const [picking, setPicking] = useState<{ value: Date; max: Date } | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
+  const [savings, setSavings] = useState<number | null>(null);
+  const [km, setKm] = useState<number | null | undefined>(undefined); // undefined = cargando
+  const [locating, setLocating] = useState(false);
+  const [locError, setLocError] = useState<string | null>(null);
   const [scale] = useState(() => new Animated.Value(1));
   const lastHeart = useRef<string | null | undefined>(undefined); // undefined = aún no leído
 
@@ -31,9 +41,48 @@ export default function Inicio() {
       ]).flat(),
     ).start();
 
+  /** Ubicación aproximada → 2 decimales en el celular → servidor. `ask`: solo el botón vuelve a pedir permiso. */
+  async function shareLocation(ask: boolean) {
+    setLocating(true);
+    let p: Location.LocationObject | null = null;
+    try {
+      // 1) GPS. Separado del servidor para que el mensaje diga qué falló.
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        const granted = perm.granted || ((ask || perm.status === 'undetermined') && (await Location.requestForegroundPermissionsAsync()).granted);
+        if (!granted) {
+          if (ask) setLocError('Sin permiso de ubicación. Actívalo en los ajustes del teléfono (o del navegador).');
+          return;
+        }
+        // Una posición reciente (≤10 min) sirve: es instantánea. Si no hay, se pide una nueva con tope de 15 s.
+        p = await Location.getLastKnownPositionAsync({ maxAge: 10 * 60e3 }).catch(() => null);
+        p ??= await Promise.race([
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('tiempo agotado')), 15000)),
+        ]);
+      } catch (e) {
+        if (ask) setLocError(`No se pudo obtener tu ubicación (${(e as Error).message}). Revisa que el GPS esté activado e inténtalo de nuevo.`);
+        return;
+      }
+      // 2) Servidor: aquí caen los errores de red o del túnel, con su mensaje real.
+      try {
+        setKm(await updateLocation(user.id, coarse(p.coords.latitude), coarse(p.coords.longitude)));
+        setLocError(null);
+      } catch (e) {
+        if (ask) setLocError((e as Error).message);
+      }
+    } finally {
+      setLocating(false);
+    }
+  }
+
   // Check-in al abrir la pantalla y cada vez que la app vuelve al frente (cuenta para la racha).
+  const onOpen = useEffectEvent(() => {
+    checkIn(user.id).then(setStreak).catch(() => {});
+    shareLocation(false);
+  });
   useEffect(() => {
-    const run = () => checkIn(user.id).then(setStreak).catch(() => {});
+    const run = () => onOpen();
     run();
     const sub = AppState.addEventListener('change', (s) => s === 'active' && run());
     return () => sub.remove();
@@ -45,6 +94,8 @@ export default function Inicio() {
     setQuestion({ id: a.questionId, status: a.status });
     if (c?.partner_name) session.partnerName = c.partner_name;
     setStart(c?.start_date ?? null);
+    setSavings(c?.savings ?? 0);
+    setKm(c?.distance_km ?? null); // la pareja también la actualiza al abrir su app
     // Latido recibido: solo si es nuevo y lo mandó la otra persona.
     const at = c?.last_heart_at ?? null;
     if (lastHeart.current !== undefined && at && at !== lastHeart.current && c?.last_heart_from !== user.id) {
@@ -57,7 +108,7 @@ export default function Inicio() {
   }, 5000);
 
   async function pickStart(d: Date) {
-    setPicking(false);
+    setPicking(null);
     try {
       setStart((await setStartDate(user.id, dayOf(d))).start_date);
       setDateError(null);
@@ -80,7 +131,7 @@ export default function Inicio() {
       </View>
 
       <Pressable
-        onPress={() => setPicking(true)}
+        onPress={() => setPicking({ value: startDate ? localDay(startDate) : new Date(), max: new Date() })}
         accessibilityRole="button"
         accessibilityLabel={startDate ? `${daysBetween(startDate, todayLima())} días juntos. Toca para cambiar la fecha` : 'Elegir la fecha en que empezaron'}>
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.pinkSoft }}>
@@ -101,13 +152,13 @@ export default function Inicio() {
       </Pressable>
       {picking && (
         <DateTimePicker
-          value={startDate ? localDay(startDate) : new Date()}
-          maximumDate={new Date()}
+          value={picking.value}
+          maximumDate={picking.max}
           accentColor={C.pink}
-          positiveButton={{ label: 'Guardar' }}
-          negativeButton={{ label: 'Cancelar' }}
+          positiveButton={GUARDAR}
+          negativeButton={CANCELAR}
           onValueChange={(_, d) => pickStart(d)}
-          onDismiss={() => setPicking(false)}
+          onDismiss={() => setPicking(null)}
         />
       )}
       <ErrorText>{dateError}</ErrorText>
@@ -128,6 +179,35 @@ export default function Inicio() {
           </Text>
         )}
       </Card>
+
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <Pressable
+          style={{ flex: 1 }}
+          onPress={() => shareLocation(true)}
+          disabled={locating}
+          accessibilityRole="button"
+          accessibilityLabel={`Distancia: ${km === undefined ? 'cargando' : distanceLabel(km)}. Toca para actualizar tu ubicación`}>
+          <Card style={{ flex: 1, gap: 4, backgroundColor: C.blueSoft }}>
+            <Text style={{ fontSize: 28 }}>📍</Text>
+            <Text style={{ fontSize: km != null && km >= 1 ? 26 : 17, fontWeight: '800', color: C.blue }}>
+              {km === undefined ? '…' : distanceLabel(km)}
+            </Text>
+            <Muted>{km == null ? 'Toca para compartir tu ubicación' : `entre tú y ${partner}`}</Muted>
+            {locating ? <ActivityIndicator color={C.blue} style={{ alignSelf: 'flex-start' }} /> : (
+              <Text style={{ fontSize: 13, fontWeight: '700', color: C.blue }}>Actualizar ubicación ›</Text>
+            )}
+          </Card>
+        </Pressable>
+        <Card style={{ flex: 1, gap: 4, backgroundColor: C.greenSoft }}>
+          <Text style={{ fontSize: 28 }}>🐷</Text>
+          <Text style={{ fontSize: 15, fontWeight: '600', color: C.green }}>Nuestro fondo</Text>
+          <Text style={{ fontSize: 26, fontWeight: '800', color: C.green }} accessibilityLabel={`Nuestro fondo: ${(savings ?? 0).toFixed(2)} soles`}>
+            S/ {savings === null ? '…' : savings.toFixed(2)}
+          </Text>
+          <Muted>Alcancía AYNI</Muted>
+        </Card>
+      </View>
+      <ErrorText>{locError}</ErrorText>
 
       <Card style={{ alignItems: 'center', gap: 12, paddingVertical: 28 }}>
         <Pressable onPress={tapHeart} accessibilityRole="button" accessibilityLabel={`Mandar un latido a ${partner}`} hitSlop={20}>

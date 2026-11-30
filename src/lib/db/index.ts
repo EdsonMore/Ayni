@@ -22,10 +22,16 @@ function rpc<K extends Fn>(name: K) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(args),
       });
-    } catch {
-      throw new Error('Sin conexión con el servidor. ¿Está corriendo `npm run api`?');
+    } catch (e) {
+      throw new Error(`Sin conexión con el servidor (${(e as Error).message}). ¿Está corriendo \`npm run api\` y el túnel?`);
     }
-    const body = await res.json();
+    let body;
+    try {
+      body = await res.json();
+    } catch {
+      // Típico: túnel caído (página de Cloudflare) u otro programa ocupando el puerto de la API.
+      throw new Error(`El servidor no respondió como la API de AYNI (HTTP ${res.status} en /rpc/${name}). Revisa el túnel y que el puerto sea de \`npm run api\`.`);
+    }
     if (!res.ok) throw new Error(body?.error ?? 'Error inesperado');
     return body;
   };
@@ -42,6 +48,8 @@ export const getAnswers = rpc('getAnswers');
 export const saveAnswer = rpc('saveAnswer');
 export const sendHeart = rpc('sendHeart');
 export const setStartDate = rpc('setStartDate');
+export const updateLocation = rpc('updateLocation');
+export const getDistance = rpc('getDistance');
 export const addMemory = rpc('addMemory');
 export const getMemories = rpc('getMemories');
 export const addSealedNote = rpc('addSealedNote');

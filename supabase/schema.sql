@@ -70,3 +70,28 @@ create table sealed_notes (
   created_at timestamptz not null default now()
 );
 create index on sealed_notes (couple_id, unlock_at);
+
+-- ---------- Fase 3 · Alcancía y distancia ----------
+
+-- Alcancía: dinero simbólico (sin pagos reales).
+alter table couples add column savings numeric(8,2) not null default 0;
+
+-- Un rescate por día perdido. amount 0 = misión gratis.
+create table rescues (
+  id         uuid primary key default gen_random_uuid(),
+  couple_id  uuid not null references couples(id) on delete cascade,
+  day        date not null,
+  amount     numeric(4,2) not null check (amount in (0, 0.90)),
+  created_at timestamptz not null default now(),
+  unique (couple_id, day)
+);
+
+-- Privacidad: numeric(_,2) solo admite 2 decimales (~1.1 km). La DB no puede guardar coordenadas exactas.
+alter table users
+  add column last_lat numeric(4,2) check (last_lat between -90 and 90),
+  add column last_lng numeric(5,2) check (last_lng between -180 and 180),
+  add column last_location_at timestamptz;
+
+alter table couples
+  add column distance_km int check (distance_km >= 0),
+  add column distance_at timestamptz;

@@ -3,6 +3,7 @@
 // Al migrar a Supabase: reescribir estas mismas funciones en index.ts con supabase-js y borrar este archivo.
 import { randomInt } from 'node:crypto';
 import pg from 'pg';
+import { coarse, haversineKm } from '../geo.ts';
 import { questionIdFor } from '../questions.ts';
 import { computeStreak, todayLima } from '../streak.ts';
 
@@ -21,6 +22,8 @@ export type Couple = {
   start_date: string | null; // 'YYYY-MM-DD', inicio de la relación
   last_heart_at: string | null;
   last_heart_from: string | null;
+  savings: number; // alcancía, en soles (simbólico)
+  distance_km: number | null;
 };
 export type Memory = {
   id: string;
@@ -116,7 +119,8 @@ export async function getCouple(userId: string): Promise<Couple | null> {
   if (!u.couple_id) return null;
   return (await one<Couple>(
     `select c.id, c.invite_code, c.user_a, c.user_b, p.name as partner_name,
-            c.start_date, c.last_heart_at, c.last_heart_from
+            c.start_date, c.last_heart_at, c.last_heart_from,
+            c.savings::float8 as savings, c.distance_km
      from couples c
      left join users p on p.id = case when c.user_a = $2 then c.user_b else c.user_a end
      where c.id = $1`, [u.couple_id, u.id])) ?? null;
@@ -220,6 +224,32 @@ export async function saveAnswer(userId: string, text: string): Promise<DailyAns
 export async function sendHeart(userId: string) {
   const { couple } = await requireLinked(userId);
   await pool.query('update couples set last_heart_at = now(), last_heart_from = $1 where id = $2', [userId, couple.id]);
+}
+
+// ---------- Distancia ----------
+
+/** Guarda la ubicación de este usuario redondeada a 2 decimales (~1.1 km) y devuelve la distancia. */
+export async function updateLocation(userId: string, lat: number, lng: number) {
+  await requireLinked(userId);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)
+    throw new UserError('Ubicación no válida');
+  // coarse() aquí también: si un cliente manda más decimales, igual no se guardan (y numeric(_,2) lo garantiza).
+  await pool.query('update users set last_lat = $1, last_lng = $2, last_location_at = now() where id = $3',
+    [coarse(lat), coarse(lng), userId]);
+  return getDistance(userId);
+}
+
+/** km enteros entre los dos (null si alguno no compartió ubicación). Se guarda en couples.distance_km. */
+export async function getDistance(userId: string): Promise<number | null> {
+  const { couple } = await requireLinked(userId);
+  const { rows } = await pool.query<{ lat: number | null; lng: number | null }>(
+    'select last_lat::float8 as lat, last_lng::float8 as lng from users where id in ($1, $2)', [couple.user_a, couple.user_b]);
+  const [a, b] = rows;
+  const km = rows.length === 2 && rows.every((r) => r.lat !== null && r.lng !== null)
+    ? Math.round(haversineKm(a.lat!, a.lng!, b.lat!, b.lng!))
+    : null;
+  await pool.query('update couples set distance_km = $1, distance_at = now() where id = $2', [km, couple.id]);
+  return km;
 }
 
 // ---------- Días juntos ----------

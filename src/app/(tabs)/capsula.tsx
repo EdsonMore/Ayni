@@ -21,6 +21,13 @@ const whenLabel = (iso: string) => {
   return `${day} a las ${fmtTime(iso)}`;
 };
 
+const LISTO = { label: 'Listo' };
+const CANCELAR = { label: 'Cancelar' };
+const CHIP = {
+  fontSize: 15, fontWeight: '700', color: C.pink, backgroundColor: C.pinkSoft,
+  paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, overflow: 'hidden',
+} as const;
+
 export default function Capsula() {
   const user = session.user!;
   const partner = session.partnerName ?? 'tu pareja';
@@ -99,14 +106,14 @@ function useSave(userId: string, kind: SealedKind, onSaved: () => void) {
 function CapsulaView({ notes, loading, userId, partner, onSaved }: ViewProps) {
   const s = useSave(userId, 'capsula', onSaved);
   const [writing, setWriting] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const tomorrow = () => {
+  // Android no tiene picker fecha+hora en uno: primero el día, luego la hora.
+  const [picking, setPicking] = useState<'date' | 'time' | null>(null);
+  const [today] = useState(() => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
-  };
-  const [openDay, setOpenDay] = useState(tomorrow);
-  // ponytail: se abre a las 9:00 am del día elegido (hora del celular); agregar selector de hora si lo piden.
-  const unlockAt = () => new Date(openDay.getFullYear(), openDay.getMonth(), openDay.getDate(), 9).toISOString();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()); // estable: una fecha nueva por render reinicia el picker
+  });
+  const [openAt, setOpenAt] = useState(() => new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 9)); // mañana 9:00 am
+  const unlockAt = () => openAt.toISOString();
 
   return (
     <>
@@ -121,20 +128,31 @@ function CapsulaView({ notes, loading, userId, partner, onSaved }: ViewProps) {
             maxLength={4000}
             style={{ minHeight: 160, textAlignVertical: 'top' }}
           />
-          <Pressable onPress={() => setPicking(true)} accessibilityRole="button" accessibilityLabel={`Se abrirá el ${fmtDate(unlockAt())}. Toca para cambiar`}>
-            <Text style={{ fontSize: 15, color: C.text, paddingVertical: 4 }}>
-              🔓 Se abrirá el {fmtDate(unlockAt())}  <Text style={{ color: C.pink }}>cambiar</Text>
-            </Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <Text style={{ fontSize: 15, color: C.text }}>🔓 Se abrirá</Text>
+            <Pressable onPress={() => setPicking('date')} accessibilityRole="button" accessibilityLabel={`Día de apertura: ${fmtDate(unlockAt())}. Toca para cambiar`}>
+              <Text style={CHIP}>{fmtDate(unlockAt())}</Text>
+            </Pressable>
+            <Pressable onPress={() => setPicking('time')} accessibilityRole="button" accessibilityLabel={`Hora de apertura: ${fmtTime(unlockAt())}. Toca para cambiar`}>
+              <Text style={CHIP}>{fmtTime(unlockAt())}</Text>
+            </Pressable>
+          </View>
           {picking && (
             <DateTimePicker
-              value={openDay}
-              minimumDate={tomorrow()}
+              key={picking}
+              mode={picking}
+              value={openAt}
+              minimumDate={picking === 'date' ? today : undefined}
               accentColor={C.pink}
-              positiveButton={{ label: 'Listo' }}
-              negativeButton={{ label: 'Cancelar' }}
-              onValueChange={(_, d) => { setPicking(false); setOpenDay(d); }}
-              onDismiss={() => setPicking(false)}
+              positiveButton={LISTO}
+              negativeButton={CANCELAR}
+              onValueChange={(_, d) => {
+                // Combina explícitamente: día del picker de fecha + hora del de hora (no confiar en que cada uno conserve el otro).
+                const [day, time] = picking === 'date' ? [d, openAt] : [openAt, d];
+                setOpenAt(new Date(day.getFullYear(), day.getMonth(), day.getDate(), time.getHours(), time.getMinutes()));
+                setPicking(picking === 'date' ? 'time' : null);
+              }}
+              onDismiss={() => setPicking(null)}
             />
           )}
           <ErrorText>{s.error}</ErrorText>
@@ -240,14 +258,10 @@ function NoLoDijeView({ notes, loading, userId, partner, onSaved }: ViewProps) {
 
 function ReceivedNote({ n }: { n: SealedNote }) {
   if (!n.unlocked) {
-    // El texto ni siquiera llegó al celular: barras "borrosas" en su lugar.
+    // El texto ni siquiera llegó al celular (el servidor no lo manda): solo un aviso.
     return (
-      <Card style={{ gap: 8, backgroundColor: C.pinkSoft }}>
-        <View style={{ gap: 6, opacity: 0.5 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          {[92, 78, 55].map((w) => (
-            <View key={w} style={{ height: 12, width: `${w}%`, borderRadius: 6, backgroundColor: C.pink, opacity: 0.35 }} />
-          ))}
-        </View>
+      <Card style={{ gap: 6, backgroundColor: C.pinkSoft }}>
+        <Text style={{ fontSize: 16, color: C.muted, fontStyle: 'italic' }}>🤫 Aún no puedes leer esto…</Text>
         <Text style={{ fontWeight: '600', color: C.pink }}>🔒 Se abrirá {whenLabel(n.unlock_at)}</Text>
       </Card>
     );

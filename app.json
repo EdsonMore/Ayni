@@ -20,6 +20,9 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.VIBRATE"
+      ],
+      "blockedPermissions": [
+        "android.permission.ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
@@ -43,7 +46,16 @@
           "imageWidth": 76
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "AYNI usa tu ubicación aproximada para mostrar a cuántos km están tú y tu pareja. Nunca guarda tu ubicación exacta.",
+          "isIosReducedAccuracyByDefault": true,
+          "locationFullAccuracyPermission": false,
+          "motionUsagePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
