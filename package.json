@@ -10,7 +10,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "test": "node --test src/lib/*.test.ts",
-    "api": "node --env-file=.env src/lib/db/server.ts"
+    "api": "node --env-file=.env src/lib/db/server.ts",
+    "qa": "node --env-file=.env src/lib/db/qa.ts"
   },
   "dependencies": {
     "@expo/ui": "~58.0.30",

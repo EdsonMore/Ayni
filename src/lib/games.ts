@@ -1,4 +1,5 @@
 // Fase 5: misiones diarias, ruleta de retos y línea del tiempo. Lógica pura (la usan pg.ts y la app).
+import { daysBetween } from './streak.ts';
 
 export type MissionType = 'latido' | 'recuerdo' | 'pregunta';
 
@@ -11,6 +12,7 @@ export const MISSIONS: Record<MissionType, { label: string; emoji: string; point
 export const MISSION_TYPES = Object.keys(MISSIONS) as MissionType[];
 
 export const CHALLENGE_POINTS = 20;
+export const CHALLENGES_PER_DAY = 3;
 
 export const CHALLENGES = [
   'Tómense una foto imitando un meme 📸',
@@ -31,6 +33,21 @@ export const CHALLENGES = [
 export function pickChallenge(prev: number | null, rand = Math.random) {
   const i = Math.floor(rand() * (CHALLENGES.length - 1));
   return prev === null ? Math.floor(rand() * CHALLENGES.length) : i >= prev ? i + 1 : i;
+}
+
+/** Hitos a partir de los datos existentes. `memories` y `answerDays` vienen del más reciente al más antiguo. */
+export function storyFrom(today: string, startDate: string | null, memories: { day: string; title: string; media_type: string | null }[], answerDays: string[]) {
+  const isPhoto = (m: { media_type: string | null }) => !!m.media_type?.startsWith('image/');
+  const first = memories.findLast(isPhoto) ?? memories.at(-1);
+  return timeline({
+    today,
+    startDate,
+    firstMemory: first ? { day: first.day, title: first.title, photo: isPhoto(first) } : null,
+    firstAnswerDay: answerDays.at(-1) ?? null,
+    daysTogether: startDate ? daysBetween(startDate, today) : null,
+    answers: answerDays.length,
+    memories: memories.length,
+  });
 }
 
 export type Milestone = { day: string | null; emoji: string; title: string };

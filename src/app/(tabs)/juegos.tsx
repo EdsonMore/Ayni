@@ -4,7 +4,7 @@ import { Animated, Easing, Pressable, Text, Vibration, View } from 'react-native
 
 import { Button, Card, ErrorText, Muted, ProfileButton, Screen, Title } from '@/components/ui';
 import { completeChallenge, getCouple } from '@/lib/db';
-import { CHALLENGE_POINTS, CHALLENGES, pickChallenge } from '@/lib/games';
+import { CHALLENGE_POINTS, CHALLENGES, CHALLENGES_PER_DAY, pickChallenge } from '@/lib/games';
 import { session } from '@/lib/session';
 import { C } from '@/lib/theme';
 import { usePoll } from '@/lib/use-poll';
@@ -14,6 +14,7 @@ const SPIN_MS = 1200;
 export default function Juegos() {
   const user = session.user!;
   const [points, setPoints] = useState<number | null>(null);
+  const [today, setToday] = useState(0); // retos completados hoy
   const [challenge, setChallenge] = useState<number | null>(null);
   const [spinning, setSpinning] = useState(false);
   const [done, setDone] = useState(false);
@@ -23,7 +24,12 @@ export default function Juegos() {
   const ticker = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   useEffect(() => () => clearInterval(ticker.current), []);
 
-  usePoll(async () => setPoints((await getCouple(user.id))?.love_points ?? 0), 15000);
+  usePoll(async () => {
+    const c = await getCouple(user.id);
+    setPoints(c?.love_points ?? 0);
+    setToday(c?.challenges_today ?? 0);
+  }, 15000);
+  const full = today >= CHALLENGES_PER_DAY;
 
   function spin() {
     if (spinning) return;
@@ -45,7 +51,9 @@ export default function Juegos() {
   async function complete() {
     setBusy(true);
     try {
-      setPoints((await completeChallenge(user.id)).love_points);
+      const r = await completeChallenge(user.id);
+      setPoints(r.love_points);
+      setToday(r.challenges_today);
       setDone(true);
     } catch (e) {
       setError((e as Error).message);
@@ -72,7 +80,9 @@ export default function Juegos() {
       </Card>
 
       <Card style={{ alignItems: 'center', gap: 16, paddingVertical: 28 }}>
-        <Text style={{ fontSize: 12, fontWeight: '700', color: C.orange, letterSpacing: 1 }}>RULETA DE RETOS</Text>
+        <Text style={{ fontSize: 12, fontWeight: '700', color: C.orange, letterSpacing: 1 }}>
+          RULETA DE RETOS · {Math.min(today, CHALLENGES_PER_DAY)}/{CHALLENGES_PER_DAY} HOY
+        </Text>
         <Pressable
           onPress={spin}
           disabled={spinning}
@@ -88,7 +98,7 @@ export default function Juegos() {
         </Pressable>
 
         {challenge === null ? (
-          <Muted>Giren la ruleta y cumplan el reto juntos. Cada reto completado suma {CHALLENGE_POINTS} puntos.</Muted>
+          <Muted>Giren la ruleta y cumplan el reto juntos. Cada reto completado suma {CHALLENGE_POINTS} puntos (máx. {CHALLENGES_PER_DAY} al día).</Muted>
         ) : (
           <View style={{ alignSelf: 'stretch', gap: 12 }} accessibilityLiveRegion="polite">
             <Text style={{ fontSize: 20, fontWeight: '700', color: C.text, textAlign: 'center', lineHeight: 28 }}>
@@ -101,6 +111,8 @@ export default function Juegos() {
                 </Text>
                 <Button label="📸 Subir la foto al Diario" variant="soft" onPress={() => router.navigate('/diario')} />
               </>
+            ) : full ? (
+              <Text style={{ textAlign: 'center', fontWeight: '700', color: C.orange, fontSize: 16 }}>Vuelvan mañana para más retos 🎲</Text>
             ) : (
               <Button label="¡Completado!" busy={busy} onPress={complete} />
             ))}

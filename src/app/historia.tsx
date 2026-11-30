@@ -5,9 +5,9 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { Card, ErrorText, Muted, Screen, Title } from '@/components/ui';
 import { getAnswerHistory, getCouple, getMemories } from '@/lib/db';
-import { timeline, type Milestone } from '@/lib/games';
+import { storyFrom, type Milestone } from '@/lib/games';
 import { session } from '@/lib/session';
-import { daysBetween, localDay, todayLima } from '@/lib/streak';
+import { localDay, todayLima } from '@/lib/streak';
 import { C } from '@/lib/theme';
 import { usePoll } from '@/lib/use-poll';
 
@@ -20,19 +20,7 @@ export default function Historia() {
   usePoll(async () => {
     try {
       const [c, mems, hist] = await Promise.all([getCouple(user.id), getMemories(user.id), getAnswerHistory(user.id)]);
-      const today = todayLima();
-      const start = c?.start_date ?? null;
-      // Vienen del más reciente al más antiguo: el primero es el último del arreglo.
-      const first = mems.findLast((m) => m.media_type?.startsWith('image/')) ?? mems.at(-1);
-      setItems(timeline({
-        today,
-        startDate: start,
-        firstMemory: first ? { day: first.day, title: first.title, photo: !!first.media_type?.startsWith('image/') } : null,
-        firstAnswerDay: hist.at(-1)?.day ?? null,
-        daysTogether: start ? daysBetween(start, today) : null,
-        answers: hist.length,
-        memories: mems.length,
-      }));
+      setItems(storyFrom(todayLima(), c?.start_date ?? null, mems, hist.map((h) => h.day)));
       setError(null);
     } catch (e) {
       setError((e as Error).message);

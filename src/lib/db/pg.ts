@@ -3,7 +3,7 @@
 // Al migrar a Supabase: reescribir estas mismas funciones en index.ts con supabase-js y borrar este archivo.
 import { randomInt } from 'node:crypto';
 import pg from 'pg';
-import { CHALLENGE_POINTS, MISSION_TYPES, MISSIONS, type MissionType } from '../games.ts';
+import { CHALLENGE_POINTS, CHALLENGES_PER_DAY, MISSION_TYPES, MISSIONS, type MissionType } from '../games.ts';
 import { coarse, haversineKm } from '../geo.ts';
 import { cents, MAX_DEPOSIT, MAX_GOAL, RESCUE_PRICE, soles, STATUSES } from '../profile.ts';
 import { questionIdFor } from '../questions.ts';
@@ -39,6 +39,7 @@ export type Couple = {
   paid_rescues_left: number; // rescues pagados que quedan este mes (0–3)
   distance_km: number | null;
   love_points: number;
+  challenges_today: number; // retos de la ruleta completados hoy (máx. 3)
 };
 export type Memory = {
   id: string;
@@ -173,11 +174,12 @@ export async function getCouple(userId: string): Promise<Couple | null> {
             p.id as partner_id, p.name as partner_name, p.current_status as partner_status, p.avatar_at as partner_avatar_at,
             c.start_date, c.last_heart_at, c.last_heart_from,
             c.savings::float8 as savings, c.savings_goal::float8 as savings_goal, c.distance_km, c.love_points,
+            case when c.challenges_day = $4 then c.challenges_count else 0 end as challenges_today,
             ${PAID_PER_MONTH} - (select count(*) from rescues r
               where r.couple_id = c.id and r.amount > 0 and r.created_at >= $3)::int as paid_rescues_left
      from couples c
      left join users p on p.id = case when c.user_a = $2 then c.user_b else c.user_a end
-     where c.id = $1`, [u.couple_id, u.id, monthStartLima()])) ?? null;
+     where c.id = $1`, [u.couple_id, u.id, monthStartLima(), todayLima()])) ?? null;
 }
 
 /** Genera (o devuelve) el código de 6 dígitos del usuario. */
@@ -586,10 +588,16 @@ export async function getMissions(userId: string): Promise<Mission[]> {
   return MISSION_TYPES.map((t) => rows.find((r) => r.type === t)!);
 }
 
-/** Reto de la ruleta completado: +20 puntos de amor. Devuelve el total. */
-export async function completeChallenge(userId: string): Promise<{ love_points: number }> {
+/** Reto de la ruleta completado: +20 puntos de amor, máx. 3 por día (hora de Lima). Devuelve el total y los de hoy. */
+export async function completeChallenge(userId: string): Promise<{ love_points: number; challenges_today: number }> {
   const { couple } = await requireLinked(userId);
-  // ponytail: sin tope diario (confía en la pareja); limitar por día si alguien lo abusa.
-  return (await one<{ love_points: number }>(
-    'update couples set love_points = love_points + $1 where id = $2 returning love_points', [CHALLENGE_POINTS, couple.id]))!;
+  // Un solo UPDATE condicionado: dos toques simultáneos no pueden pasar el límite.
+  const row = await one<{ love_points: number; challenges_today: number }>(
+    `update couples set love_points = love_points + $1,
+            challenges_count = case when challenges_day = $3 then challenges_count + 1 else 1 end,
+            challenges_day = $3
+     where id = $2 and (challenges_day is distinct from $3 or challenges_count < $4)
+     returning love_points, challenges_count as challenges_today`, [CHALLENGE_POINTS, couple.id, todayLima(), CHALLENGES_PER_DAY]);
+  if (!row) throw new UserError('Vuelvan mañana para más retos 🎲');
+  return row;
 }

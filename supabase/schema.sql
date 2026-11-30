@@ -153,3 +153,10 @@ create table missions (
   points    int not null check (points > 0),
   unique (couple_id, day, type)
 );
+
+-- ---------- Fase 5.1 · Límite diario de la ruleta ----------
+
+-- Retos completados hoy (hora de Lima). Si challenges_day no es hoy, el conteo vale 0. Máx. 3 por día (pg.ts).
+alter table couples
+  add column challenges_day date,
+  add column challenges_count int not null default 0 check (challenges_count between 0 and 3);
