@@ -6,7 +6,8 @@ import { ActivityIndicator, Animated, AppState, Pressable, Text, Vibration, View
 
 import { FundModal } from '@/components/fund-modal';
 import { Avatar, Button, Card, ErrorText, Muted, ProfileButton, Screen, StatusChip, Title } from '@/components/ui';
-import { checkIn, getAnswers, getCouple, getStreak, rescueStreak, sendHeart, setStartDate, updateLocation, type AnswerStatus, type Couple } from '@/lib/db';
+import { checkIn, getAnswers, getCouple, getMissions, getStreak, rescueStreak, sendHeart, setStartDate, updateLocation, type AnswerStatus, type Couple, type Mission } from '@/lib/db';
+import { MISSIONS } from '@/lib/games';
 import { coarse, distanceLabel } from '@/lib/geo';
 import { syncStreakReminders } from '@/lib/notify';
 import { RESCUE_PRICE, soles } from '@/lib/profile';
@@ -30,6 +31,7 @@ export default function Inicio() {
   const [picking, setPicking] = useState<{ value: Date; max: Date } | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
   const [couple, setCouple] = useState<Couple | null>(null);
+  const [missions, setMissions] = useState<Mission[] | null>(null);
   const [fundOpen, setFundOpen] = useState(false);
   const [mission, setMission] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -96,8 +98,9 @@ export default function Inicio() {
   }, [user.id]);
 
   usePoll(async () => {
-    const [s, a, c] = await Promise.all([getStreak(user.id), getAnswers(user.id), getCouple(user.id)]);
+    const [s, a, c, m] = await Promise.all([getStreak(user.id), getAnswers(user.id), getCouple(user.id), getMissions(user.id)]);
     setStreak(s);
+    setMissions(m);
     setQuestion({ id: a.questionId, status: a.status });
     if (c?.partner_name) session.partnerName = c.partner_name;
     setStart(c?.start_date ?? null);
@@ -147,11 +150,18 @@ export default function Inicio() {
     }
   }
 
+  async function refreshMissions() {
+    const [m, c] = await Promise.all([getMissions(user.id), getCouple(user.id)]);
+    setMissions(m);
+    setCouple(c);
+  }
+
   function tapHeart() {
     Vibration.vibrate(60);
     beat(1);
     sendHeart(user.id)
       .then(async ({ rescued }) => {
+        refreshMissions(); // el latido completa la misión del día
         if (rescued) {
           setMission(false);
           setStreak(await getStreak(user.id));
@@ -228,6 +238,28 @@ export default function Inicio() {
           </Muted>
         )}
       </Card>
+
+      {missions && (
+        <Card style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: C.pink, letterSpacing: 1 }}>MISIONES DE HOY</Text>
+            <Text style={{ fontSize: 14, fontWeight: '700', color: C.pink }}>💗 {couple?.love_points ?? 0} pts de amor</Text>
+          </View>
+          {missions.map((m) => (
+            <View
+              key={m.type}
+              accessible
+              accessibilityLabel={`${MISSIONS[m.type].label}, ${m.points} puntos, ${m.completed ? 'completada' : 'pendiente'}`}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 10, opacity: m.completed ? 0.6 : 1 }}>
+              <Text style={{ fontSize: 22 }}>{m.completed ? '✅' : MISSIONS[m.type].emoji}</Text>
+              <Text style={{ flex: 1, fontSize: 15, color: C.text, textDecorationLine: m.completed ? 'line-through' : 'none' }}>
+                {MISSIONS[m.type].label}
+              </Text>
+              <Text style={{ fontSize: 14, fontWeight: '700', color: m.completed ? C.green : C.muted }}>+{m.points}</Text>
+            </View>
+          ))}
+        </Card>
+      )}
 
       {streak?.status === 'paused' && (
         <Card style={{ gap: 10, backgroundColor: C.redSoft }}>

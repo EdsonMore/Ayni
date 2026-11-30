@@ -126,3 +126,30 @@ alter table couples add column savings_goal numeric(8,2) not null default 0 chec
 update couples set invite_code = lpad(floor(random() * 1000000)::int::text, 6, '0') where invite_code is null;
 -- El rescate pagado ahora descuenta del fondo: nunca negativo.
 alter table couples add constraint savings_nonneg check (savings >= 0);
+
+-- ---------- Fase 5 · Historial, misiones y puntos de amor ----------
+
+-- Las respuestas necesitan un id propio para poder reaccionarles (las filas viejas reciben uno al aplicar esto).
+alter table answers add column id uuid not null default gen_random_uuid() unique;
+
+-- "❤️ Me gustó" en una respuesta de la pareja. Uno por persona por respuesta.
+create table reactions (
+  id        uuid primary key default gen_random_uuid(),
+  answer_id uuid not null references answers(id) on delete cascade,
+  user_id   uuid not null references users(id),
+  unique (answer_id, user_id)
+);
+
+-- Puntos de amor: virtuales, sin pagos reales.
+alter table couples add column love_points int not null default 0 check (love_points >= 0);
+
+-- 3 misiones por pareja por día (hora de Lima). Se crean al pedirlas y se completan al hacer la acción.
+create table missions (
+  id        uuid primary key default gen_random_uuid(),
+  couple_id uuid not null references couples(id) on delete cascade,
+  day       date not null,
+  type      text not null check (type in ('latido','recuerdo','pregunta')),
+  completed boolean not null default false,
+  points    int not null check (points > 0),
+  unique (couple_id, day, type)
+);

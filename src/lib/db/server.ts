@@ -30,6 +30,10 @@ const FNS: Record<string, (...args: any[]) => Promise<unknown>> = {
   addToSavings: db.addToSavings,
   setSavingsGoal: db.setSavingsGoal,
   deleteMemory: db.deleteMemory,
+  getAnswerHistory: db.getAnswerHistory,
+  toggleReaction: db.toggleReaction,
+  getMissions: db.getMissions,
+  completeChallenge: db.completeChallenge,
 };
 
 const port = Number(process.env.API_PORT ?? 3000);

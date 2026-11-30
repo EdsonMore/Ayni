@@ -1,5 +1,6 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { Button, Card, ErrorText, Input, Muted, Screen, StatusChip, Title } from '@/components/ui';
 import { getAnswers, saveAnswer, type DailyAnswers } from '@/lib/db';
@@ -37,7 +38,12 @@ export default function Pregunta() {
 
   return (
     <Screen>
-      <Title>Pregunta del día</Title>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Title>Pregunta del día</Title>
+        <Pressable onPress={() => router.push('/historial')} accessibilityRole="button" hitSlop={10}>
+          <Text style={{ color: C.pink, fontWeight: '700', fontSize: 15 }}>📖 Historial ›</Text>
+        </Pressable>
+      </View>
       <Card style={{ gap: 12, backgroundColor: C.blueSoft }}>
         <Text style={{ fontSize: 20, fontWeight: '700', color: C.text, lineHeight: 28 }}>
           {data ? QUESTIONS[data.questionId] : 'Cargando…'}

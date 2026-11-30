@@ -38,13 +38,14 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Label>Diario</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'book', selected: 'book.fill' }} md="auto_stories" />
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="capsula">
-        <NativeTabs.Trigger.Label>Cápsula</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf={{ default: 'envelope', selected: 'envelope.fill' }} md="mail" />
-      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="pregunta">
         <NativeTabs.Trigger.Label>Pregunta</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon src={require('@/assets/images/tabIcons/explore.png')} renderingMode="template" />
+      </NativeTabs.Trigger>
+      {/* Android admite máx. 5 pestañas: la Cápsula se abre desde Nosotros. */}
+      <NativeTabs.Trigger name="juegos">
+        <NativeTabs.Trigger.Label>Juegos</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'dice', selected: 'dice.fill' }} md="casino" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="nosotros">
         <NativeTabs.Trigger.Label>Nosotros</NativeTabs.Trigger.Label>

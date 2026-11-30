@@ -1,4 +1,5 @@
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -51,6 +52,9 @@ export default function Capsula() {
 
   return (
     <Screen>
+      <Pressable onPress={() => router.back()} accessibilityRole="button" hitSlop={12} style={{ alignSelf: 'flex-start' }}>
+        <Text style={{ color: C.pink, fontWeight: '700', fontSize: 16 }}>‹ Volver</Text>
+      </Pressable>
       <Title>Cápsula</Title>
       <View style={{ flexDirection: 'row', backgroundColor: C.card, borderRadius: 14, padding: 4, gap: 4 }} accessibilityRole="tablist">
         {([['capsula', '💌 Cápsula del tiempo'], ['no_lo_dije', '🤫 No lo dije']] as const).map(([k, label]) => (

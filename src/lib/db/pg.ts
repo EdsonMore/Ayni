@@ -3,6 +3,7 @@
 // Al migrar a Supabase: reescribir estas mismas funciones en index.ts con supabase-js y borrar este archivo.
 import { randomInt } from 'node:crypto';
 import pg from 'pg';
+import { CHALLENGE_POINTS, MISSION_TYPES, MISSIONS, type MissionType } from '../games.ts';
 import { coarse, haversineKm } from '../geo.ts';
 import { cents, MAX_DEPOSIT, MAX_GOAL, RESCUE_PRICE, soles, STATUSES } from '../profile.ts';
 import { questionIdFor } from '../questions.ts';
@@ -37,6 +38,7 @@ export type Couple = {
   savings: number; // alcancía, en soles (simbólico)
   paid_rescues_left: number; // rescues pagados que quedan este mes (0–3)
   distance_km: number | null;
+  love_points: number;
 };
 export type Memory = {
   id: string;
@@ -170,7 +172,7 @@ export async function getCouple(userId: string): Promise<Couple | null> {
     `select c.id, c.invite_code, c.user_a, c.user_b,
             p.id as partner_id, p.name as partner_name, p.current_status as partner_status, p.avatar_at as partner_avatar_at,
             c.start_date, c.last_heart_at, c.last_heart_from,
-            c.savings::float8 as savings, c.savings_goal::float8 as savings_goal, c.distance_km,
+            c.savings::float8 as savings, c.savings_goal::float8 as savings_goal, c.distance_km, c.love_points,
             ${PAID_PER_MONTH} - (select count(*) from rescues r
               where r.couple_id = c.id and r.amount > 0 and r.created_at >= $3)::int as paid_rescues_left
      from couples c
@@ -331,6 +333,7 @@ export async function saveAnswer(userId: string, text: string): Promise<DailyAns
   await pool.query(
     `insert into answers (couple_id, day, user_id, question_id, text) values ($1, $2, $3, $4, $5)
      on conflict (couple_id, day, user_id) do nothing`, [couple.id, day, userId, questionIdFor(day), t]);
+  await completeMission(couple.id, 'pregunta');
   return getAnswers(userId);
 }
 
@@ -341,6 +344,7 @@ export async function sendHeart(userId: string): Promise<{ rescued: boolean }> {
   const { couple, isA } = await requireLinked(userId);
   const col = isA ? 'a_heart_at' : 'b_heart_at'; // valor fijo, no viene del cliente
   await pool.query(`update couples set last_heart_at = now(), last_heart_from = $1, ${col} = now() where id = $2`, [userId, couple.id]);
+  await completeMission(couple.id, 'latido');
   if ((await getStreak(userId)).status !== 'paused') return { rescued: false };
   try {
     await rescueStreak(userId, false);
@@ -397,10 +401,12 @@ export async function addMemory(userId: string, m: { day: string; title: string;
   if (!title) throw new UserError('Ponle un título');
   if (title.length > 120) throw new UserError('Título: máximo 120 caracteres');
   if (description && description.length > 2000) throw new UserError('Descripción: máximo 2000 caracteres');
-  return (await one<Memory>(
+  const memory = (await one<Memory>(
     `insert into memories (couple_id, author_id, day, title, description) values ($1, $2, $3, $4, $5)
      returning id, author_id, day, title, description, media_type, created_at`,
     [couple.id, userId, m.day, title, description]))!;
+  await completeMission(couple.id, 'recuerdo');
+  return memory;
 }
 
 export async function getMemories(userId: string): Promise<Memory[]> {
@@ -511,4 +517,79 @@ export async function getSealedNotes(userId: string, kind?: SealedKind): Promise
      where couple_id = $1 and ($3::text is null or kind = $3)
      order by unlock_at desc`, [couple.id, userId, kind ?? null]);
   return rows;
+}
+
+// ---------- Fase 5 · Historial de preguntas ----------
+
+export type HistoryItem = {
+  day: string;
+  question_id: number;
+  mine: string;
+  theirs: string;
+  theirs_id: string; // id de la respuesta de la pareja (para reaccionar)
+  liked: boolean; // yo le di ❤️ a su respuesta
+  liked_mine: boolean; // mi pareja le dio ❤️ a la mía
+};
+
+/** Días en que respondieron los dos (el join conserva el bloqueo mutuo), del más reciente al más antiguo. */
+export async function getAnswerHistory(userId: string): Promise<HistoryItem[]> {
+  const { couple } = await requireLinked(userId);
+  // ponytail: sin paginar; agregar `limit/offset` si el historial pasa de unos cientos de días.
+  const { rows } = await pool.query<HistoryItem>(
+    `select a.day, a.question_id, a.text as mine, b.text as theirs, b.id as theirs_id,
+            exists(select 1 from reactions r where r.answer_id = b.id and r.user_id = a.user_id) as liked,
+            exists(select 1 from reactions r where r.answer_id = a.id and r.user_id = b.user_id) as liked_mine
+     from answers a
+     join answers b on b.couple_id = a.couple_id and b.day = a.day and b.user_id <> a.user_id
+     where a.couple_id = $1 and a.user_id = $2
+     order by a.day desc`, [couple.id, userId]);
+  return rows;
+}
+
+/** Da o quita "❤️ Me gustó" a una respuesta de la pareja. Devuelve si quedó con like. */
+export async function toggleReaction(userId: string, answerId: string): Promise<{ liked: boolean }> {
+  const { couple } = await requireLinked(userId);
+  const ok = typeof answerId === 'string' && /^[0-9a-f-]{36}$/i.test(answerId)
+    && await one('select 1 from answers where id = $1 and couple_id = $2 and user_id <> $3', [answerId, couple.id, userId]);
+  if (!ok) throw new UserError('Respuesta no encontrada');
+  if (await one('delete from reactions where answer_id = $1 and user_id = $2 returning id', [answerId, userId]))
+    return { liked: false };
+  await pool.query('insert into reactions (answer_id, user_id) values ($1, $2) on conflict do nothing', [answerId, userId]);
+  return { liked: true };
+}
+
+// ---------- Fase 5 · Misiones diarias y puntos de amor ----------
+
+export type Mission = { type: MissionType; completed: boolean; points: number };
+
+/** Marca la misión de hoy y suma sus puntos una sola vez (aunque la acción se repita o la hagan los dos). */
+async function completeMission(coupleId: string, type: MissionType) {
+  await tx(async (c) => {
+    const row = await one<{ points: number }>(
+      `insert into missions (couple_id, day, type, completed, points) values ($1, $2, $3, true, $4)
+       on conflict (couple_id, day, type) do update set completed = true where not missions.completed
+       returning points`, [coupleId, todayLima(), type, MISSIONS[type].points], c);
+    if (row) await c.query('update couples set love_points = love_points + $1 where id = $2', [row.points, coupleId]);
+  });
+}
+
+/** Las 3 misiones de hoy (se generan la primera vez que se piden). */
+export async function getMissions(userId: string): Promise<Mission[]> {
+  const { couple } = await requireLinked(userId);
+  const day = todayLima();
+  await pool.query(
+    `insert into missions (couple_id, day, type, points)
+     select $1, $2, t, p from unnest($3::text[], $4::int[]) as x(t, p)
+     on conflict do nothing`, [couple.id, day, MISSION_TYPES, MISSION_TYPES.map((t) => MISSIONS[t].points)]);
+  const { rows } = await pool.query<Mission>(
+    'select type, completed, points from missions where couple_id = $1 and day = $2', [couple.id, day]);
+  return MISSION_TYPES.map((t) => rows.find((r) => r.type === t)!);
+}
+
+/** Reto de la ruleta completado: +20 puntos de amor. Devuelve el total. */
+export async function completeChallenge(userId: string): Promise<{ love_points: number }> {
+  const { couple } = await requireLinked(userId);
+  // ponytail: sin tope diario (confía en la pareja); limitar por día si alguien lo abusa.
+  return (await one<{ love_points: number }>(
+    'update couples set love_points = love_points + $1 where id = $2 returning love_points', [CHALLENGE_POINTS, couple.id]))!;
 }

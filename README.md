@@ -1,6 +1,6 @@
 # AYNI
 
-App privada para parejas, hecha con Expo SDK 58 y React Native. Dos personas se vinculan con un código de 6 dígitos y comparten un espacio propio: una racha diaria, una pregunta del día, recuerdos, notas selladas, una alcancía y su estado de ánimo.
+App privada para parejas, hecha con Expo SDK 58 y React Native. Dos personas se vinculan con un código de 6 dígitos y comparten un espacio propio: una racha diaria, una pregunta del día, recuerdos, notas selladas, una alcancía, su estado de ánimo y juegos con puntos de amor.
 
 > **Estado:** probada en celular y lista para producción local (PostgreSQL en tu PC + túnel). Para publicarla, ver [Siguientes pasos](#siguientes-pasos-supabase-y-google-play).
 
@@ -8,15 +8,18 @@ App privada para parejas, hecha con Expo SDK 58 y React Native. Dos personas se 
 
 | Pantalla | Funciones |
 |---|---|
-| **Inicio** | Foto de perfil y saludo, estado de tu pareja, días juntos, racha con multiplicador y puntos, rescate de racha, distancia en km, alcancía AYNI y corazón para mandar latidos |
-| **Pregunta** | Pregunta del día con bloqueo mutuo: la respuesta del otro solo se ve cuando ambos respondieron |
+| **Inicio** | Foto de perfil y saludo, estado de tu pareja, días juntos, racha con multiplicador y puntos, misiones del día, rescate de racha, distancia en km, alcancía AYNI y corazón para mandar latidos |
+| **Pregunta** | Pregunta del día con bloqueo mutuo: la respuesta del otro solo se ve cuando ambos respondieron. **📖 Historial**: álbum de respuestas pasadas con "❤️ Me gustó" |
 | **Diario** | Bóveda de recuerdos con foto o video, fecha, foto a pantalla completa y opción de borrar tus propios recuerdos |
-| **Cápsula** | Cápsula del tiempo y baúl de "No lo dije": notas que se abren en una fecha futura |
-| **Nosotros** | Estadísticas de pareja, ánimo diario (14 días) y guía anti-pelea |
+| **Juegos** 🎲 | Ruleta de retos (+20 puntos de amor por reto) y **Nuestra Historia**: línea del tiempo con sus hitos |
+| **Nosotros** | Estadísticas de pareja, ánimo diario (14 días), acceso a la Cápsula y guía anti-pelea |
+| **Cápsula** (desde Nosotros) | Cápsula del tiempo y baúl de "No lo dije": notas que se abren en una fecha futura |
 | **Perfil** (⚙️) | Foto de perfil, estado rápido (🎮 💼 😴 🍔 ❤️), estado de tu pareja y código de pareja |
 | **Widget** | La nota más reciente de tu pareja o su ánimo de hoy (solo con development build) |
 
 **Alcancía AYNI:** dinero simbólico, sin pagos reales. Pueden depositar S/ 0.50, 1.00 o 5.00, ponerse una meta con barra de progreso y usar S/ 0.90 del fondo para rescatar la racha (máximo 3 al mes). El rescate gratis se consigue con la misión de tocar los dos el corazón con menos de 1 minuto de diferencia.
+
+**Misiones y puntos de amor:** cada día hay 3 misiones para la pareja: mandar un latido (10 pts), subir un recuerdo (30 pts) y responder la pregunta (50 pts). Se completan solas al hacer la acción (la puede hacer cualquiera de los dos) y suman una sola vez a `couples.love_points`. Los puntos son virtuales.
 
 **Privacidad:** la ubicación se guarda redondeada a ~1 km (la base de datos no admite más precisión) y las notas selladas no salen del servidor antes de su fecha de apertura.
 
@@ -27,6 +30,7 @@ App privada para parejas, hecha con Expo SDK 58 y React Native. Dos personas se 
 - **Fase 3:** rescate de racha (alcancía AYNI), distancia en km y notificaciones locales.
 - **Fase 4:** estadísticas de pareja, registro de ánimo (14 días), guía anti-pelea y widget de pantalla de inicio.
 - **Fase 4.5:** perfil (foto, estado rápido, código de pareja), alcancía con meta y depósitos, foto a pantalla completa y borrar recuerdos propios.
+- **Fase 5:** historial de preguntas con reacciones, misiones diarias con puntos de amor, ruleta de retos y línea del tiempo. La Cápsula pasa de pestaña a Nosotros (Android admite máximo 5 pestañas).
 
 ## Requisitos
 
@@ -36,7 +40,7 @@ App privada para parejas, hecha con Expo SDK 58 y React Native. Dos personas se 
   psql -U postgres -c "CREATE DATABASE ayni"
   psql -U postgres -d ayni -f supabase/schema.sql
   ```
-  Si ya tenías la base de fases anteriores, aplica solo los bloques nuevos del final de `supabase/schema.sql` ("Fase 4": tabla `moods`; "Fase 4.5": foto/estado en `users` y `savings_goal` en `couples`).
+  Si ya tenías la base de fases anteriores, aplica solo los bloques nuevos del final de `supabase/schema.sql` ("Fase 4": tabla `moods`; "Fase 4.5": foto/estado en `users` y `savings_goal` en `couples`; "Fase 5": `answers.id`, tablas `reactions` y `missions`, y `love_points` en `couples`).
 - [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) para el túnel
 - `npm install`
 - Copia `.env.example` a `.env` y completa `DATABASE_URL`.

@@ -123,6 +123,13 @@ export default function Nosotros() {
         )}
       </Card>
 
+      <Pressable onPress={() => router.push('/capsula')} accessibilityRole="button">
+        <Card style={{ gap: 6, backgroundColor: C.pinkSoft }}>
+          <Text style={{ fontSize: 12, fontWeight: '700', color: C.pink, letterSpacing: 1 }}>CÁPSULA</Text>
+          <Text style={{ fontSize: 17, fontWeight: '600', color: C.text }}>💌 Cápsula del tiempo y 🤫 No lo dije ›</Text>
+        </Card>
+      </Pressable>
+
       <Pressable onPress={() => router.push('/guia')} accessibilityRole="button">
         <Card style={{ gap: 6, backgroundColor: C.blueSoft }}>
           <Text style={{ fontSize: 12, fontWeight: '700', color: C.blue, letterSpacing: 1 }}>GUÍA ANTI-PELEA</Text>
