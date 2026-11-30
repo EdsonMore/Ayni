@@ -6,6 +6,7 @@ App privada para parejas (Expo SDK 58 + React Native).
 - **Fase 2:** bóveda de recuerdos (foto/video), días juntos, cápsula del tiempo y baúl de "No lo dije".
 - **Fase 3:** rescate de racha (alcancía AYNI), distancia en km y notificaciones locales.
 - **Fase 4:** estadísticas de pareja, registro de ánimo (14 días), guía anti-pelea y widget de pantalla de inicio.
+- **Fase 4.5:** perfil (foto, estado rápido, código de pareja), alcancía con meta y depósitos (el rescate pagado descuenta del fondo), foto a pantalla completa y borrar recuerdos propios.
 
 ## Requisitos
 
@@ -15,7 +16,7 @@ App privada para parejas (Expo SDK 58 + React Native).
   psql -U postgres -c "CREATE DATABASE ayni"
   psql -U postgres -d ayni -f supabase/schema.sql
   ```
-  Si ya tenías la base de fases anteriores, aplica solo el bloque "Fase 4" del final de `supabase/schema.sql` (tabla `moods`).
+  Si ya tenías la base de fases anteriores, aplica solo los bloques nuevos del final de `supabase/schema.sql` ("Fase 4": tabla `moods`; "Fase 4.5": foto/estado en `users` y `savings_goal` en `couples`).
 - `npm install`
 - Copia `.env.example` a `.env` y completa `DATABASE_URL`.
 

@@ -3,10 +3,10 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, Text, View } from 'react-native';
 
 import { Button, Card, ErrorText, Input, Muted, Screen, Title } from '@/components/ui';
-import { addMemory, getMemories, mediaUrl, uploadMedia, type Memory } from '@/lib/db';
+import { addMemory, deleteMemory, getMemories, mediaUrl, uploadMedia, type Memory } from '@/lib/db';
 import { session } from '@/lib/session';
 import { dayOf, localDay, todayLima } from '@/lib/streak';
 import { C } from '@/lib/theme';
@@ -21,6 +21,7 @@ export default function Diario() {
   const [items, setItems] = useState<Memory[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
+  const [viewing, setViewing] = useState<Memory | null>(null); // foto en pantalla completa
 
   const load = async () => {
     try {
@@ -31,6 +32,20 @@ export default function Diario() {
     }
   };
   usePoll(load, 10000); // así aparecen los recuerdos que suba tu pareja
+
+  function confirmDelete(m: Memory) {
+    Alert.alert('¿Eliminar este recuerdo?', `"${m.title}" se borrará para los dos. No se puede deshacer.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Eliminar',
+        style: 'destructive',
+        onPress: () =>
+          deleteMemory(user.id, m.id)
+            .then((list) => { setItems(list); setLoadError(null); })
+            .catch((e: Error) => setLoadError(e.message)),
+      },
+    ]);
+  }
 
   return (
     <Screen>
@@ -59,25 +74,46 @@ export default function Diario() {
           </Card>
         )
       ) : (
-        items.map((m, i) => <MemoryRow key={m.id} m={m} showDate={m.day !== items[i - 1]?.day} />)
+        items.map((m, i) => (
+          <MemoryRow
+            key={m.id}
+            m={m}
+            showDate={m.day !== items[i - 1]?.day}
+            mine={m.author_id === user.id}
+            onView={() => setViewing(m)}
+            onDelete={() => confirmDelete(m)}
+          />
+        ))
       )}
+
+      <Modal visible={!!viewing} transparent animationType="fade" onRequestClose={() => setViewing(null)}>
+        <Pressable style={{ flex: 1, backgroundColor: '#000' }} onPress={() => setViewing(null)} accessibilityLabel="Cerrar foto">
+          {viewing && (
+            <Image source={{ uri: mediaUrl(viewing.id) }} style={{ flex: 1 }} contentFit="contain" accessibilityLabel={`Foto: ${viewing.title}`} />
+          )}
+          <Text style={{ position: 'absolute', top: 48, right: 20, fontSize: 34, color: '#fff' }}>×</Text>
+        </Pressable>
+      </Modal>
     </Screen>
   );
 }
 
-function MemoryRow({ m, showDate }: { m: Memory; showDate: boolean }) {
+function MemoryRow({ m, showDate, mine, onView, onDelete }: {
+  m: Memory; showDate: boolean; mine: boolean; onView: () => void; onDelete: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const d = localDay(m.day);
   const media = m.media_type?.startsWith('video/') ? (
     <MemoryVideo id={m.id} />
   ) : m.media_type ? (
-    <Image
-      source={{ uri: mediaUrl(m.id) }}
-      style={{ height: 200, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: C.pinkSoft }}
-      contentFit="cover"
-      transition={200}
-      accessibilityLabel={`Foto: ${m.title}`}
-    />
+    <Pressable onPress={onView} accessibilityRole="imagebutton" accessibilityLabel={`Ver foto completa: ${m.title}`}>
+      <Image
+        source={{ uri: mediaUrl(m.id) }}
+        style={{ height: 200, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: C.pinkSoft }}
+        contentFit="cover"
+        transition={200}
+      />
+    </Pressable>
   ) : null;
 
   return (
@@ -97,7 +133,14 @@ function MemoryRow({ m, showDate }: { m: Memory; showDate: boolean }) {
         <Card style={{ padding: 0 }}>
           {media}
           <View style={{ padding: 14, gap: 4 }}>
-            <Text style={{ fontSize: 16, fontWeight: '700', color: C.text }}>{m.title}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+              <Text style={{ flex: 1, fontSize: 16, fontWeight: '700', color: C.text }}>{m.title}</Text>
+              {mine && (
+                <Pressable onPress={onDelete} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Eliminar recuerdo ${m.title}`}>
+                  <Text style={{ fontSize: 17 }}>🗑️</Text>
+                </Pressable>
+              )}
+            </View>
             {m.description && (
               <Text style={{ fontSize: 14, color: C.text, lineHeight: 20 }} numberOfLines={open ? undefined : 3}>
                 {m.description}

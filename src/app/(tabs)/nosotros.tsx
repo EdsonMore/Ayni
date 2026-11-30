@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { Card, ErrorText, Muted, Screen, Title } from '@/components/ui';
+import { Card, ErrorText, Muted, ProfileButton, Screen, Title } from '@/components/ui';
 import { getMoods, getStats, setMood, type MoodDay, type Stats } from '@/lib/db';
 import { session } from '@/lib/session';
 import { localDay } from '@/lib/streak';
@@ -55,7 +55,10 @@ export default function Nosotros() {
 
   return (
     <Screen>
-      <Title>Tú y {partner}</Title>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Title>Tú y {partner}</Title>
+        <ProfileButton />
+      </View>
 
       <Text style={{ fontSize: 17, fontWeight: '700', color: C.text }}>Estadísticas de la pareja</Text>
       <View style={{ flexDirection: 'row', gap: 12 }}>

@@ -8,7 +8,7 @@ import type * as Impl from './pg';
 export type { AnswerStatus, Couple, DailyAnswers, Memory, MoodDay, SealedKind, SealedNote, Stats, User } from './pg';
 
 type Fns = typeof Impl;
-type Fn = Exclude<keyof Fns, 'UserError' | 'MEDIA_TYPES' | 'setMemoryMedia' | 'getMemoryMedia'>;
+type Fn = Exclude<keyof Fns, 'UserError' | 'MEDIA_TYPES' | 'setMemoryMedia' | 'getMemoryMedia' | 'setAvatar' | 'getAvatar'>;
 
 const API = process.env.EXPO_PUBLIC_API_URL;
 
@@ -58,17 +58,30 @@ export const getSealedNotes = rpc('getSealedNotes');
 export const setMood = rpc('setMood');
 export const getMoods = rpc('getMoods');
 export const getStats = rpc('getStats');
+export const setStatus = rpc('setStatus');
+export const addToSavings = rpc('addToSavings');
+export const setSavingsGoal = rpc('setSavingsGoal');
+export const deleteMemory = rpc('deleteMemory');
 
 /** URL de la foto/video de un recuerdo (para expo-image / expo-video). Al migrar: URL firmada de Storage. */
 export const mediaUrl = (memoryId: string) => `${API}/media/${memoryId}`;
 
-/** Sube el archivo local (uri del image picker) como bytes crudos al recuerdo ya creado. */
-export async function uploadMedia(userId: string, memoryId: string, uri: string, mimeType: string) {
+/** URL de la foto de perfil; `version` (avatar_at) evita que expo-image muestre la anterior en caché. */
+export const avatarUrl = (userId: string, version: string) => `${API}/avatar/${userId}?v=${encodeURIComponent(version)}`;
+
+/** Sube un archivo local (uri del image picker) como bytes crudos. */
+async function postFile(path: string, uri: string, mimeType: string) {
   if (!API) throw new Error('Falta EXPO_PUBLIC_API_URL en .env');
-  const res = await expoFetch(`${API}/media/${memoryId}?u=${encodeURIComponent(userId)}`, {
+  const res = await expoFetch(`${API}${path}`, {
     method: 'POST',
     headers: { 'content-type': mimeType },
     body: new File(uri),
   });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'No se pudo subir el archivo');
 }
+
+export const uploadMedia = (userId: string, memoryId: string, uri: string, mimeType: string) =>
+  postFile(`/media/${memoryId}?u=${encodeURIComponent(userId)}`, uri, mimeType);
+
+export const uploadAvatar = (userId: string, uri: string, mimeType: string) =>
+  postFile(`/avatar/${userId}`, uri, mimeType);

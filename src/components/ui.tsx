@@ -1,8 +1,10 @@
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, type TextInputProps, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { AnswerStatus } from '@/lib/db';
+import { avatarUrl, type AnswerStatus } from '@/lib/db';
 import { C, card } from '@/lib/theme';
 
 export function Screen({ children }: { children: ReactNode }) {
@@ -81,5 +83,29 @@ export function StatusChip({ status, suffix = '' }: { status: AnswerStatus; suff
   );
 }
 
-export const ErrorText = ({ children }: { children: string | null }) =>
+/** ⚙️ arriba a la derecha: abre el perfil. */
+export const ProfileButton = () => (
+  <Pressable
+    onPress={() => router.push('/perfil')}
+    accessibilityRole="button"
+    accessibilityLabel="Perfil y ajustes"
+    hitSlop={10}
+    style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: C.pinkSoft, alignItems: 'center', justifyContent: 'center' }}>
+    <Text style={{ fontSize: 22 }}>⚙️</Text>
+  </Pressable>
+);
+
+/** Foto de perfil, o la inicial si no hay foto. */
+export function Avatar({ userId, version, name, size = 44 }: { userId?: string | null; version?: string | null; name?: string | null; size?: number }) {
+  const box = { width: size, height: size, borderRadius: size / 2, backgroundColor: C.pinkSoft };
+  return userId && version ? (
+    <Image source={{ uri: avatarUrl(userId, version) }} style={box} contentFit="cover" transition={150} accessibilityLabel={`Foto de ${name ?? 'perfil'}`} />
+  ) : (
+    <View style={[box, { alignItems: 'center', justifyContent: 'center' }]}>
+      <Text style={{ fontSize: size * 0.42, fontWeight: '700', color: C.pink }}>{(name ?? '?').charAt(0).toUpperCase()}</Text>
+    </View>
+  );
+}
+
+export const ErrorText =({ children }: { children: string | null }) =>
   children ? <Text style={{ color: '#C62D4F', fontSize: 14 }}>{children}</Text> : null;

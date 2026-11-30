@@ -26,11 +26,16 @@ const FNS: Record<string, (...args: any[]) => Promise<unknown>> = {
   setMood: db.setMood,
   getMoods: db.getMoods,
   getStats: db.getStats,
+  setStatus: db.setStatus,
+  addToSavings: db.addToSavings,
+  setSavingsGoal: db.setSavingsGoal,
+  deleteMemory: db.deleteMemory,
 };
 
 const port = Number(process.env.API_PORT ?? 3000);
 const RPC_MAX = 64_000;
 const MEDIA_MAX = 50 * 1024 * 1024; // ponytail: 50 MB en memoria; subir en partes si se permiten videos más largos
+const AVATAR_MAX = 5 * 1024 * 1024;
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' }; // para `expo start --web`
 
 class TooBig extends Error {}
@@ -56,6 +61,7 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const rpcName = url.pathname.match(/^\/rpc\/(\w+)$/)?.[1];
   const mediaId = url.pathname.match(/^\/media\/([0-9a-f-]{36})$/i)?.[1];
+  const avatarId = url.pathname.match(/^\/avatar\/([0-9a-f-]{36})$/i)?.[1];
 
   try {
     // POST /media/:memoryId?u=<userId>  · cuerpo = bytes crudos, content-type = tipo del archivo
@@ -65,9 +71,16 @@ createServer(async (req, res) => {
       return send(200, { ok: true });
     }
 
-    // GET /media/:memoryId  · soporta Range (los reproductores de video lo piden para adelantar)
-    if (mediaId && req.method === 'GET') {
-      const m = await db.getMemoryMedia(mediaId);
+    // POST /avatar/:userId  · igual que /media, solo imágenes
+    if (avatarId && req.method === 'POST') {
+      const bytes = await readBody(req, AVATAR_MAX);
+      await db.setAvatar(avatarId, req.headers['content-type'] ?? '', bytes);
+      return send(200, { ok: true });
+    }
+
+    // GET /media/:memoryId y /avatar/:userId  · soporta Range (los reproductores de video lo piden para adelantar)
+    if ((mediaId || avatarId) && req.method === 'GET') {
+      const m = mediaId ? await db.getMemoryMedia(mediaId) : await db.getAvatar(avatarId!);
       if (!m) return send(404, { error: 'No existe' });
       const total = m.media.length;
       const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
@@ -93,7 +106,7 @@ createServer(async (req, res) => {
     if (!Array.isArray(args)) return send(400, { error: 'Se espera un arreglo de argumentos' });
     send(200, await fn(...args));
   } catch (e) {
-    if (e instanceof TooBig) return send(413, { error: mediaId ? 'Archivo muy grande (máx. 50 MB)' : 'Demasiado grande' });
+    if (e instanceof TooBig) return send(413, { error: mediaId ? 'Archivo muy grande (máx. 50 MB)' : avatarId ? 'Foto muy grande (máx. 5 MB)' : 'Demasiado grande' });
     if (e instanceof db.UserError) return send(400, { error: e.message });
     console.error(url.pathname, e);
     send(500, { error: 'Error del servidor' });

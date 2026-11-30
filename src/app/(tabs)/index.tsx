@@ -4,10 +4,12 @@ import { router } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Pressable, Text, Vibration, View } from 'react-native';
 
-import { Button, Card, ErrorText, Muted, Screen, StatusChip, Title } from '@/components/ui';
-import { checkIn, getAnswers, getCouple, getStreak, rescueStreak, sendHeart, setStartDate, updateLocation, type AnswerStatus } from '@/lib/db';
+import { FundModal } from '@/components/fund-modal';
+import { Avatar, Button, Card, ErrorText, Muted, ProfileButton, Screen, StatusChip, Title } from '@/components/ui';
+import { checkIn, getAnswers, getCouple, getStreak, rescueStreak, sendHeart, setStartDate, updateLocation, type AnswerStatus, type Couple } from '@/lib/db';
 import { coarse, distanceLabel } from '@/lib/geo';
 import { syncStreakReminders } from '@/lib/notify';
+import { RESCUE_PRICE, soles } from '@/lib/profile';
 import { QUESTIONS } from '@/lib/questions';
 import { session } from '@/lib/session';
 import { dayOf, daysBetween, localDay, todayLima, type StreakState } from '@/lib/streak';
@@ -27,8 +29,8 @@ export default function Inicio() {
   // Fechas congeladas al abrir: si se crean en cada render (el poll re-renderiza cada 5 s), el picker vuelve al mes actual.
   const [picking, setPicking] = useState<{ value: Date; max: Date } | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
-  const [savings, setSavings] = useState<number | null>(null);
-  const [paidLeft, setPaidLeft] = useState(0);
+  const [couple, setCouple] = useState<Couple | null>(null);
+  const [fundOpen, setFundOpen] = useState(false);
   const [mission, setMission] = useState(false);
   const [paying, setPaying] = useState(false);
   const [rescueError, setRescueError] = useState<string | null>(null);
@@ -99,8 +101,7 @@ export default function Inicio() {
     setQuestion({ id: a.questionId, status: a.status });
     if (c?.partner_name) session.partnerName = c.partner_name;
     setStart(c?.start_date ?? null);
-    setSavings(c?.savings ?? 0);
-    setPaidLeft(c?.paid_rescues_left ?? 0);
+    setCouple(c);
     setKm(c?.distance_km ?? null); // la pareja también la actualiza al abrir su app
     // Latido recibido: solo si es nuevo y lo mandó la otra persona.
     const at = c?.last_heart_at ?? null;
@@ -127,10 +128,8 @@ export default function Inicio() {
     setRescueError(null);
     try {
       setStreak(await rescueStreak(user.id, true));
-      const c = await getCouple(user.id);
-      setSavings(c?.savings ?? 0);
-      setPaidLeft(c?.paid_rescues_left ?? 0);
-      flash('¡Racha rescatada! S/ 0.90 más en su fondo 🐷');
+      setCouple(await getCouple(user.id));
+      flash(`¡Racha rescatada! Se usaron ${soles(RESCUE_PRICE)} de su fondo 🐷`);
     } catch (e) {
       setRescueError((e as Error).message);
     } finally {
@@ -166,10 +165,24 @@ export default function Inicio() {
 
   return (
     <Screen>
-      <View style={{ gap: 4 }}>
-        <Muted>Hola, {user.name ?? user.email}</Muted>
-        <Title>Tú y {partner}</Title>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Pressable onPress={() => router.push('/perfil')} accessibilityRole="button" accessibilityLabel="Abrir perfil">
+          <Avatar userId={user.id} version={user.avatar_at} name={user.name ?? user.email} size={48} />
+        </Pressable>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Muted>Hola, {user.name ?? user.email}</Muted>
+          <Title>Tú y {partner}</Title>
+        </View>
+        <ProfileButton />
       </View>
+      {couple?.partner_status && (
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}>
+          <Avatar userId={couple.partner_id} version={couple.partner_avatar_at} name={partner} size={36} />
+          <Text style={{ flex: 1, fontSize: 15, color: C.text }}>
+            <Text style={{ fontWeight: '700' }}>{partner}</Text> está {couple.partner_status}
+          </Text>
+        </Card>
+      )}
 
       <Pressable
         onPress={() => setPicking({ value: startDate ? localDay(startDate) : new Date(), max: new Date() })}
@@ -227,10 +240,12 @@ export default function Inicio() {
           ) : (
             <Button label="Hacer misión gratis" variant="soft" onPress={() => setMission(true)} />
           )}
-          {paidLeft > 0 ? (
+          {(couple?.paid_rescues_left ?? 0) > 0 ? (
             <>
-              <Button label="Rescatar por S/ 0.90" busy={paying} onPress={payRescue} />
-              <Muted>Va a su fondo. Les quedan {paidLeft} de 3 rescates pagados este mes (pago simbólico).</Muted>
+              <Button label={`Rescatar por ${soles(RESCUE_PRICE)}`} busy={paying} onPress={payRescue} />
+              <Muted>
+                Sale de su fondo ({soles(couple?.savings ?? 0)}). Les quedan {couple?.paid_rescues_left} de 3 rescates pagados este mes (simbólico).
+              </Muted>
             </>
           ) : (
             <Muted>Ya usaron sus 3 rescates pagados del mes: este se rescata con la misión.</Muted>
@@ -257,16 +272,24 @@ export default function Inicio() {
             )}
           </Card>
         </Pressable>
-        <Card style={{ flex: 1, gap: 4, backgroundColor: C.greenSoft }}>
-          <Text style={{ fontSize: 28 }}>🐷</Text>
-          <Text style={{ fontSize: 15, fontWeight: '600', color: C.green }}>Nuestro fondo</Text>
-          <Text style={{ fontSize: 26, fontWeight: '800', color: C.green }} accessibilityLabel={`Nuestro fondo: ${(savings ?? 0).toFixed(2)} soles`}>
-            S/ {savings === null ? '…' : savings.toFixed(2)}
-          </Text>
-          <Muted>Alcancía AYNI</Muted>
-        </Card>
+        <Pressable
+          style={{ flex: 1 }}
+          onPress={() => couple && setFundOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Nuestro fondo: ${soles(couple?.savings ?? 0)}. Toca para añadir dinero o ver la meta`}>
+          <Card style={{ flex: 1, gap: 4, backgroundColor: C.greenSoft }}>
+            <Text style={{ fontSize: 28 }}>🐷</Text>
+            <Text style={{ fontSize: 15, fontWeight: '600', color: C.green }}>Nuestro fondo</Text>
+            <Text style={{ fontSize: 26, fontWeight: '800', color: C.green }}>
+              {couple ? soles(couple.savings) : 'S/ …'}
+            </Text>
+            <Muted>{couple?.savings_goal ? `Meta: ${soles(couple.savings_goal)}` : 'Alcancía AYNI'}</Muted>
+            <Text style={{ fontSize: 13, fontWeight: '700', color: C.green }}>Añadir dinero ›</Text>
+          </Card>
+        </Pressable>
       </View>
       <ErrorText>{locError}</ErrorText>
+      {fundOpen && couple && <FundModal userId={user.id} couple={couple} onClose={() => setFundOpen(false)} onChange={setCouple} />}
 
       <Card style={{ alignItems: 'center', gap: 12, paddingVertical: 28 }}>
         <Pressable onPress={tapHeart} accessibilityRole="button" accessibilityLabel={`Mandar un latido a ${partner}`} hitSlop={20}>

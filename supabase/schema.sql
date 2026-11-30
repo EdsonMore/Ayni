@@ -11,7 +11,7 @@ create table users (
 
 create table couples (
   id              uuid primary key default gen_random_uuid(),
-  invite_code     char(6) unique check (invite_code ~ '^[0-9]{6}$'), -- null cuando ya se vincularon
+  invite_code     char(6) unique check (invite_code ~ '^[0-9]{6}$'), -- se conserva al vincularse (se muestra en el perfil)
   user_a          uuid not null references users(id),
   user_b          uuid references users(id),
   start_date      date,
@@ -111,3 +111,18 @@ create table moods (
   mood      smallint not null check (mood between 1 and 5),
   primary key (couple_id, day, user_id)
 );
+
+-- ---------- Fase 4.5 · Perfil y alcancía con meta ----------
+
+-- ponytail: foto de perfil como bytea igual que la bóveda; al migrar pasa a Storage.
+alter table users
+  add column avatar bytea,
+  add column avatar_type text check (avatar_type in ('image/jpeg','image/png','image/webp','image/heic')),
+  add column avatar_at timestamptz, -- versión de la foto (la app la usa para no mostrar la vieja en caché)
+  add column current_status text check (length(current_status) <= 40);
+
+alter table couples add column savings_goal numeric(8,2) not null default 0 check (savings_goal >= 0);
+-- Parejas vinculadas antes de conservar el código: se les asigna uno para mostrar en el perfil.
+update couples set invite_code = lpad(floor(random() * 1000000)::int::text, 6, '0') where invite_code is null;
+-- El rescate pagado ahora descuenta del fondo: nunca negativo.
+alter table couples add constraint savings_nonneg check (savings >= 0);

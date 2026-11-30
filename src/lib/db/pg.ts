@@ -4,6 +4,7 @@
 import { randomInt } from 'node:crypto';
 import pg from 'pg';
 import { coarse, haversineKm } from '../geo.ts';
+import { cents, MAX_DEPOSIT, MAX_GOAL, RESCUE_PRICE, soles, STATUSES } from '../profile.ts';
 import { questionIdFor } from '../questions.ts';
 import { answeredPct, computeStreak, daysBetween, lastDays, todayLima } from '../streak.ts';
 
@@ -12,13 +13,24 @@ pg.types.setTypeParser(1082, (v) => v); // date → 'YYYY-MM-DD' (sin conversió
 
 export class UserError extends Error {}
 
-export type User = { id: string; email: string; name: string | null; couple_id: string | null };
+export type User = {
+  id: string;
+  email: string;
+  name: string | null;
+  couple_id: string | null;
+  current_status: string | null;
+  avatar_at: string | null; // null = sin foto; la foto se pide aparte: GET /avatar/:id
+};
 export type Couple = {
   id: string;
   invite_code: string | null;
   user_a: string;
   user_b: string | null;
-  partner_name: string | null; // relativo a quien pregunta
+  partner_id: string | null; // relativo a quien pregunta
+  partner_name: string | null;
+  partner_status: string | null;
+  partner_avatar_at: string | null;
+  savings_goal: number;
   start_date: string | null; // 'YYYY-MM-DD', inicio de la relación
   last_heart_at: string | null;
   last_heart_from: string | null;
@@ -108,6 +120,8 @@ async function requireLinked(userId: string) {
 
 // ---------- Usuarios (auth simulado) ----------
 
+const USER_COLS = 'id, email, name, couple_id, current_status, avatar_at';
+
 /** Busca o crea el usuario por email. ponytail: sin contraseña ni sesión; se reemplaza por Supabase Auth. */
 export async function login(email: string, name?: string): Promise<User> {
   const e = String(email ?? '').trim().toLowerCase();
@@ -116,11 +130,36 @@ export async function login(email: string, name?: string): Promise<User> {
   return (await one<User>(
     `insert into users (email, name) values ($1, $2)
      on conflict (email) do update set name = coalesce($2, users.name)
-     returning id, email, name, couple_id`, [e, n]))!;
+     returning ${USER_COLS}`, [e, n]))!;
 }
 
 export const getUser = (userId: string) =>
-  one<User>('select id, email, name, couple_id from users where id = $1', [userId]);
+  one<User>(`select ${USER_COLS} from users where id = $1`, [userId]);
+
+// ---------- Perfil ----------
+
+/** Estado rápido ("🎮 Jugando"…); null lo borra. */
+export async function setStatus(userId: string, status: string | null): Promise<User> {
+  await requireUser(userId);
+  if (status !== null && !STATUSES.includes(status)) throw new UserError('Estado no válido');
+  return (await one<User>(`update users set current_status = $1 where id = $2 returning ${USER_COLS}`, [status, userId]))!;
+}
+
+const AVATAR_TYPES =MEDIA_TYPES.filter((t) => t.startsWith('image/'));
+
+// Las dos siguientes no van por RPC (bytes crudos): las usa server.ts en /avatar.
+
+export async function setAvatar(userId: string, mime: string, bytes: Buffer) {
+  await requireUser(userId);
+  if (!AVATAR_TYPES.includes(mime)) throw new UserError('Formato no soportado (usa JPG o PNG)');
+  if (!bytes.length) throw new UserError('Archivo vacío');
+  await pool.query('update users set avatar = $1, avatar_type = $2, avatar_at = now() where id = $3', [bytes, mime, userId]);
+}
+
+// ponytail: sin auth, igual que /media; se cierra con Storage + URLs firmadas.
+export const getAvatar = (userId: string) =>
+  one<{ media: Buffer; media_type: string }>(
+    'select avatar as media, avatar_type as media_type from users where id = $1 and avatar is not null', [userId]);
 
 // ---------- Pareja / vinculación ----------
 
@@ -128,9 +167,10 @@ export async function getCouple(userId: string): Promise<Couple | null> {
   const u = await requireUser(userId);
   if (!u.couple_id) return null;
   return (await one<Couple>(
-    `select c.id, c.invite_code, c.user_a, c.user_b, p.name as partner_name,
+    `select c.id, c.invite_code, c.user_a, c.user_b,
+            p.id as partner_id, p.name as partner_name, p.current_status as partner_status, p.avatar_at as partner_avatar_at,
             c.start_date, c.last_heart_at, c.last_heart_from,
-            c.savings::float8 as savings, c.distance_km,
+            c.savings::float8 as savings, c.savings_goal::float8 as savings_goal, c.distance_km,
             ${PAID_PER_MONTH} - (select count(*) from rescues r
               where r.couple_id = c.id and r.amount > 0 and r.created_at >= $3)::int as paid_rescues_left
      from couples c
@@ -173,7 +213,8 @@ export async function joinCouple(userId: string, code: string): Promise<Couple> 
       await c.query('update users set couple_id = null where id = $1', [u.id]);
       await c.query('delete from couples where id = $1 and user_b is null', [u.couple_id]);
     }
-    await c.query('update couples set user_b = $1, invite_code = null where id = $2', [u.id, couple.id]);
+    // El código se conserva (se muestra en el perfil); ya no sirve para unirse porque user_b no es null.
+    await c.query('update couples set user_b = $1 where id = $2', [u.id, couple.id]);
     await c.query('update users set couple_id = $1 where id = $2', [couple.id, u.id]);
   });
   return (await getCouple(userId))!;
@@ -204,11 +245,30 @@ export async function getStreak(userId: string) {
 // ---------- Alcancía AYNI (rescate de racha) ----------
 
 const PAID_PER_MONTH = 3;
-const RESCUE_PRICE = 0.9; // S/ simbólicos, sin pago real
 const monthStartLima = () => new Date(`${todayLima().slice(0, 7)}-01T00:00:00-05:00`);
 
+/** Deposita en el fondo de la pareja (soles simbólicos). Devuelve la pareja actualizada. */
+export async function addToSavings(userId: string, amount: number): Promise<Couple> {
+  const { couple } = await requireLinked(userId);
+  const v = cents(amount, MAX_DEPOSIT);
+  if (v === null) throw new UserError(`Monto no válido (entre S/ 0.01 y ${soles(MAX_DEPOSIT)})`);
+  const row = await one('update couples set savings = savings + $1 where id = $2 and savings + $1 <= $3 returning id',
+    [v, couple.id, MAX_GOAL]);
+  if (!row) throw new UserError('¡El fondo está lleno! No cabe más.');
+  return (await getCouple(userId))!;
+}
+
+/** Meta del fondo; 0 = sin meta. */
+export async function setSavingsGoal(userId: string, amount: number): Promise<Couple> {
+  const { couple } = await requireLinked(userId);
+  const v = cents(amount, MAX_GOAL, true);
+  if (v === null) throw new UserError('Meta no válida');
+  await pool.query('update couples set savings_goal = $1 where id = $2', [v, couple.id]);
+  return (await getCouple(userId))!;
+}
+
 /**
- * Rescata el día perdido (missedDay). pay=true: S/ 0.90 a la alcancía (máx. 3 al mes).
+ * Rescata el día perdido (missedDay). pay=true: descuenta S/ 0.90 del fondo (máx. 3 al mes).
  * pay=false: misión gratis; solo vale si los dos tocaron el corazón con ≤ 1 min de diferencia en los últimos 10 min.
  */
 export async function rescueStreak(userId: string, pay: boolean) {
@@ -218,8 +278,9 @@ export async function rescueStreak(userId: string, pay: boolean) {
   if (status !== 'paused' || !missedDay) throw new UserError('La racha no está en pausa');
   await tx(async (c) => {
     // Bloquea la pareja: dos toques simultáneos no pueden pasar el límite ni cobrar dos veces.
-    const row = (await one<{ mission_ok: boolean }>(
-      `select a_heart_at is not null and b_heart_at is not null
+    const row = (await one<{ mission_ok: boolean; savings: number }>(
+      `select savings::float8 as savings,
+              a_heart_at is not null and b_heart_at is not null
               and abs(extract(epoch from a_heart_at - b_heart_at)) <= 60
               and least(a_heart_at, b_heart_at) > now() - interval '10 minutes' as mission_ok
        from couples where id = $1 for update`, [couple.id], c))!;
@@ -228,13 +289,15 @@ export async function rescueStreak(userId: string, pay: boolean) {
         'select count(*)::int as n from rescues where couple_id = $1 and amount > 0 and created_at >= $2',
         [couple.id, monthStartLima()], c))!.n;
       if (used >= PAID_PER_MONTH) throw new UserError('Ya usaron sus 3 rescates pagados del mes. Este toca con la misión gratis.');
+      if (row.savings < RESCUE_PRICE)
+        throw new UserError(`Su fondo tiene ${soles(row.savings)} y el rescate cuesta ${soles(RESCUE_PRICE)} 🐷. Añadan unas monedas tocando "Nuestro fondo" o hagan la misión gratis.`);
     } else if (!row.mission_ok) {
       throw new UserError('Misión pendiente: toquen los dos el corazón con menos de 1 minuto de diferencia.');
     }
     const amount = pay ? RESCUE_PRICE : 0;
     const ins = await one('insert into rescues (couple_id, day, amount) values ($1, $2, $3) on conflict do nothing returning id',
       [couple.id, missedDay, amount], c);
-    if (ins && pay) await c.query('update couples set savings = savings + $1 where id = $2', [amount, couple.id]);
+    if (ins && pay) await c.query('update couples set savings = savings - $1 where id = $2', [amount, couple.id]);
   });
   return getStreak(userId);
 }
@@ -347,6 +410,16 @@ export async function getMemories(userId: string): Promise<Memory[]> {
     `select id, author_id, day, title, description, media_type, created_at
      from memories where couple_id = $1 order by day desc, created_at desc`, [couple.id]);
   return rows;
+}
+
+/** Solo quien lo creó puede borrarlo. */
+export async function deleteMemory(userId: string, memoryId: string) {
+  const { couple } = await requireLinked(userId);
+  const ok = typeof memoryId === 'string' && /^[0-9a-f-]{36}$/i.test(memoryId);
+  const row = ok && await one('delete from memories where id = $1 and couple_id = $2 and author_id = $3 returning id',
+    [memoryId, couple.id, userId]);
+  if (!row) throw new UserError('Recuerdo no encontrado o no es tuyo');
+  return getMemories(userId);
 }
 
 // Las dos siguientes no van por RPC (bytes crudos): las usa server.ts en /media.
